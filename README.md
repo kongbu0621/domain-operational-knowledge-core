@@ -24,15 +24,20 @@
 
 K 已接通 Ledger 公共库的有界材料读写；P 已通过 K 公共库接入查询、准确版本采用及结果反馈。本地 Codex 已在同一受信数据域直接通过 K 公共接口完成一次独立文档交付的采用与反馈；未导入 P，范围见上方记录。
 
-| 组件 | 主要职责与本仓关系 |
-| --- | --- |
-| **domain-operational-knowledge-core（K）** | 管理运行知识的候选、明确审查、版本、适用范围、使用反馈及修订与退休 |
-| [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger) | 原始材料存储：K 已通过公共接口保存、读取准确制品版本并核对内容；知识状态由 K 自己保存 |
-| [control-production-plane（P）](https://github.com/kongbu0621/control-production-plane) | 已接入的消费者与材料提供方：推进生产任务，采用已准入的准确知识版本，回流原任务结果；已接通明确学习候选的材料发布与投递，准入仍须另行明确审查 |
-| [infra-local-hand](https://github.com/kongbu0621/infra-local-hand) | 间接材料来源：执行结果经 P 或其他调用方组织，原件保存到 Ledger 后可被 K 的运行材料引用；K 本身不执行任务，也不要求安装 Local Hand |
-| 独立应用或 Agent | 可通过本库/CLI 提交材料、候选和审查，查询知识；登记准确版本的使用与效果，不依赖 P 的内部对象 |
+| 组件或仓库 | 主要职责 | 与本仓的关系及状态 |
+| --- | --- | --- |
+| **domain-operational-knowledge-core（K）** | 管理正式运行知识的候选、明确审查、有效版本、采用、反馈及修订退休 | 本仓拥有正式运行知识生命周期；查询命中不等于实际采用或行动授权 |
+| [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger) | 保存成果稳定身份、不可变版本、准确内容与来源关系 | 已通过公共接口保存和读取准确材料，知识状态由 K 自己保存 |
+| [control-production-plane（P）](https://github.com/kongbu0621/control-production-plane) | 协调生产目标、任务尝试、执行、验证与接续 | 已有知识查询、准确版本采用、结果反馈及明确学习候选投递；知识审查仍由 K 管理 |
+| [infra-local-hand](https://github.com/kongbu0621/infra-local-hand) | 执行获准机器任务，返回原任务状态、结果与封存证据 | 间接材料来源：执行结果经 P 或应用组织；K 不执行机器任务，也不要求安装 Local Hand |
+| [infra-model-runtime](https://github.com/kongbu0621/infra-model-runtime) | 管理模型配置、协议、逐调用身份与状态、用量预算、取消和恢复 | 模型辅助候选可通过应用的调用端口组合；K 不接管模型调用账，也不把模型意见当审查决定 |
+| [llm-wiki-core](https://github.com/kongbu0621/llm-wiki-core) | 整理获准材料，生成带证据的草稿与绑定基础修订的更新提案 | 计划提供带证据的整理候选，经应用按 K 公共合同投递；新组件及本接入待实现 |
+| [knowledge-semantics](https://github.com/kongbu0621/knowledge-semantics) | 提供语义定义版本、概念与关系、证据关联、血缘及查询机制 | 计划复用通用定义、条件和关系查询；K 的有效性、审查、使用和退休状态不转交语义组件，接入待实现 |
+| [local-llm-cross-platform-benchmark](https://github.com/kongbu0621/local-llm-cross-platform-benchmark) | 保存限定条件下的模型实测、质量与性能记录及可复现依据 | 可提供有范围限制的评测依据；实测得分不自动成为有效知识，专用接入未实现 |
 
 `domain-` 表示这里拥有运行知识的领域对象和状态含义。原始材料内容由 Ledger 保存，知识状态与使用记录由 K 自己保存，任务推进由 `control-` 组件承担。K 和 P 可以独立建设，也可以通过明确接口组合。
+
+新增的 Wiki 与语义关系为设计接缝，不能继承其他组件的验收结论。业务应用拥有材料权限、内容修订与采用规则；业务领域定义具体语义。Wiki 核心计划单向使用语义组件的轻量合同，组件分仓不要求独立服务、重复数据库或共享可变业务状态。
 
 ## 完整设计与实现状态
 
