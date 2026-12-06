@@ -6,6 +6,8 @@
 
 **当前版本：`0.1.0a3` alpha · Linux / Python 3.12 · [MIT 许可](LICENSE)。** 已提供独立库与 CLI，支持 Ledger 材料发布/引用、候选与明确审查、有效知识查询、准确版本的使用登记、效果反馈、更正、修订与退休。已完成 P 真实知识采用与反馈、反馈驱动的明确审查修订，以及本地文档交付对新版本的采用和结果回流；已有试点通过只读组合恢复对账，并完成同机原路径的受控启用及恢复后的新采用/反馈。另已完成一次独立本地 Codex 文档任务的准确版本采用、实际发布和反馈，见[独立消费记录](docs/DEVELOPMENT.md#独立本地-codex-文档交付2026-11-03)。真实退休、更多消费者及跨机切换仍在[后续计划](docs/IMPLEMENTATION_PLAN.md)中；当前没有常驻网络服务。
 
+**知识库图与说明（本仓保存）：** [九仓组件架构与数据存储](docs/ARCHITECTURE_MAPS.md#architecture) · [知识库组件协作关系图](docs/ARCHITECTURE_MAPS.md#repositories) · [六项技术如何用于各仓库](docs/ARCHITECTURE_MAPS.md#route) · [六项技术逐仓应用表](docs/TECHNICAL_ROADMAP.md#technology-usage-tables) · [数据库关系图与七张表](docs/DATABASE_MAP.md)。图示、图源和配套说明均在本仓；协作图在下方直接展示，包含 7 个 Public 组件与 2 个 Private 仓库。
+
 <!-- knowledge-collaboration:start -->
 ## 知识库相关仓库协作关系
 
@@ -13,9 +15,9 @@
 
 实线表示已有接口或机制；虚线按文字标明计划接入或按需组合。箭头表示调用或委托，结果通过对应接口返回。图中包含目标职责，已有组件接口不代表工作台已经完成全部接入或部署；两个新组件仍待实现。
 
-[![知识库相关仓库协作关系图：7 个 Public 组件与 2 个 Private 仓库](https://raw.githubusercontent.com/kongbu0621/llm-wiki-core/3a5fb3c35dffb09598d8182ee730a32daf24c349/docs/diagrams/knowledge-repositories.svg)](https://raw.githubusercontent.com/kongbu0621/llm-wiki-core/3a5fb3c35dffb09598d8182ee730a32daf24c349/docs/diagrams/knowledge-repositories.png)
+[![知识库相关仓库协作关系图：7 个 Public 组件与 2 个 Private 仓库](docs/diagrams/knowledge-repositories.svg)](https://github.com/kongbu0621/domain-operational-knowledge-core/raw/012461e7fd2c328171d0d9ed5f8338fca6f4de93/docs/diagrams/knowledge-repositories.png)
 
-[高清原图（点击放大）](https://raw.githubusercontent.com/kongbu0621/llm-wiki-core/3a5fb3c35dffb09598d8182ee730a32daf24c349/docs/diagrams/knowledge-repositories.png) · [详细协作说明](https://github.com/kongbu0621/llm-wiki-core/blob/fc5366031b6d77e9a3fd0507685502c889b75312/docs/ARCHITECTURE_MAPS.md#repositories) · [Mermaid 图源](https://github.com/kongbu0621/llm-wiki-core/blob/fc5366031b6d77e9a3fd0507685502c889b75312/docs/diagrams/knowledge-repositories.mmd)
+[高清原图（点击放大）](https://github.com/kongbu0621/domain-operational-knowledge-core/raw/012461e7fd2c328171d0d9ed5f8338fca6f4de93/docs/diagrams/knowledge-repositories.png) · [详细协作说明](docs/ARCHITECTURE_MAPS.md#repositories) · [Mermaid 图源](docs/diagrams/knowledge-repositories.mmd)
 
 打开高清原图后，可点击图片切换适合窗口与原始尺寸，再滚动查看细节；也可保存到本地图片查看器缩放。
 
