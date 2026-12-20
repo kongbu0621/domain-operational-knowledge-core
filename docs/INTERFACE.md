@@ -90,7 +90,7 @@ material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(sc
 
 | operation | body 必需字段 | 结果与前提 |
 | --- | --- | --- |
-| `start_use` | usage_id、consumer_ref、task_ref、version_id、context | 返回 usage_id；同事务检查准确版本仍 ACTIVE、适用条件匹配、所需材料可读 |
+| `start_use` | usage_id、consumer_ref、task_ref、version_id、context | 返回 usage_id。首次登记该使用时，在同一事务中检查准确版本仍 ACTIVE、适用条件匹配、所需材料可读 |
 | `complete_use` | usage_id、material | 返回 feedback_id/material_id；保存一次初始反馈及其运行材料 |
 | `correct_feedback` | usage_id、expected_feedback_id、material | 返回新的 feedback_id/material_id；expected_feedback_id 必须是该使用的当前反馈 |
 | `propose_revision` | propose 的全部字段，加 expected_version_id | 返回候选 ID/摘要；目标必须当前有效，kind 不变，材料须包含目标版本未引用过的材料 ID |
@@ -149,7 +149,11 @@ reference 恰含 artifact_id、version_id、entries。entries 与实际根内容
 }
 ```
 
-以上摘要为格式示例，不代表任何真实内容。单 Blob 根使用固定 entry_key `@blob`；Manifest 根保留 Ledger 的逻辑 entry_key，不把它转换为文件路径。每个 entry 恰含上述四项。不同 Blob 的累计内容最多 256 KiB，最多八个 entry，每个 Blob 最多 64 KiB；byte_length 必须为整数，不能为 bool。
+以上摘要仅为格式示例。单 Blob 根的 `entry_key` 固定为 `@blob`。Manifest 根按原顺序保留 Ledger 的逻辑键，不将键转换为文件路径。K 对每份材料的引用检查以下条件。
+
+- `entries` 共 1–8 项，每项恰含上述四个字段。`entry_key` 互不重复，按 UTF-8 计为 1–512 字节，不能含 NUL。
+- 每个 Blob 为 0–64 KiB。`byte_length` 必须为整数，不能为布尔值。
+- 按不同的 `blob_ref` 累计，内容最多 256 KiB。多个条目引用同一 Blob 时，摘要和长度必须一致，容量只计一次，所有条目仍须保留。不同 `blob_ref` 即使摘要相同也分别计入。
 
 读取先确认 Version 属于 Artifact，再核对 Root、Manifest、Blob descriptor 和实际字节。task_ref 必须出现在该 Version 的 external_source_refs 中；publish_material 会按原输入设置该来源。此处只校对显式来源一致，不声称 metadata 能证明观察真实、替调用方解析日志或授予行动权限。
 
@@ -181,7 +185,13 @@ query 按 kind 相等且 conditions 的每个键值均在 context 中精确匹�
 
 ## 限额与错误
 
-请求最多 256 KiB，JSON 深度 12、节点数 10000；输出最多 1 MiB，超限拒绝且不截断，查询可缩小分页。错误响应也受此限额约束；诊断本身超限时返回简短 LIMIT，保留已知 commit_state。SQLite 主库最多 256 MiB；空间或锁问题不允许自动另建空库。目录 0700、文件 0600，要求当前用户拥有；活跃数据库只用于可靠本地文件系统。
+请求最多 256 KiB，JSON 深度 12、节点数 10000。输出最多 1 MiB，按紧凑 UTF-8 JSON 加末尾换行计，超限拒绝且不截断。CLI 对查询结果再加上 `status`、`commit_state` 和 `data` 封装后检查同一上限，因此库调用成功时 CLI 仍可能超限。错误响应也受此限额约束。诊断本身超限时返回简短 `LIMIT`，保留已知 `commit_state`。
+
+**查询响应超限时如何处理？** 保持 `kind`、`context` 和本次 `after` 不变，调小 `limit` 重试。只用成功页的 `next_after` 继续翻页。单个版本会附带多份材料记录，`limit=1` 仍可能返回 `LIMIT`。此时没有新的游标，不能把这一页当作空结果或跳过它。
+
+若已从 `ACCEPT` 审查回执取得 `receipt.result.version_id`，可用 `store.get("version", version_id)` 读回该版本，再按 `record.material_ids` 逐份调用 `store.read_material(id)`。这样只能核对已知版本，不能证明查询完整或该版本当前可用。用新的 `usage_id` 登记使用时，`start_use` 会重新检查状态、适用条件和材料。重放原请求，或仅更换请求 ID 复用同一次登记，都不能授权新的使用。
+
+SQLite 主库最多 256 MiB。空间或锁问题不允许自动另建空库。目录 0700、文件 0600，要求当前用户拥有。活跃数据库只用于可靠本地文件系统。
 
 KnowledgeError 提供 code、message、commit_state、details；CLI 错误为同名字段加 status=ERROR。常见 code：INVALID_INPUT、UNSUPPORTED_VERSION、LIMIT、NOT_FOUND、CONFLICT、IDENTITY_CONFLICT、PENDING、MATERIAL_UNAVAILABLE、BUSY、STORE_INVALID、IO_ERROR。Ledger 错误通过 details.ledger_code 和 ledger_commit_state 保留来源分类。
 

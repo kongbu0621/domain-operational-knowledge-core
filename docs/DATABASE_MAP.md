@@ -44,6 +44,8 @@ Ledger 管理稳定内容身份、不可变版本、来源引用和成功写入�
 
 **怎样确认原件现在可读？** Ledger 的 [`get_operation`](https://github.com/kongbu0621/infra-artifact-ledger/blob/80df88249b065a72c729469272e45766f20630e9/docs/INTERFACE_PROFILE.md#L170) 能核对原写入及结果引用。要检查材料，调用 K 的 `read_material(material_id)`。K 按绑定的成果和版本核对来源、条目和内容描述，再通过 Ledger 的 `read_blob` 核验实际字节。读取结果只反映当次检查，不产生新的写入回执。
 
+**哪些原件可以登记？** K 首次登记已有版本的材料时会核对任务来源和完整清单，还会检查[材料限额](INTERFACE.md#准确材料引用与-ledger-绑定)。Ledger [按字符计数](https://github.com/kongbu0621/infra-artifact-ledger/blob/80df88249b065a72c729469272e45766f20630e9/docs/INTERFACE_PROFILE.md#L38)，允许清单中的 [`entry_key` 长达 512 个字符](https://github.com/kongbu0621/infra-artifact-ledger/blob/80df88249b065a72c729469272e45766f20630e9/docs/INTERFACE_PROFILE.md#L72-L78)。例如用 171 个“中”作键，编码成 UTF-8 后有 513 字节，超过 K 的 512 字节上限。K 会拒绝登记，不能截短键或省略条目来引用原版本。
+
 对应图中 **8 条连线**：
 
 | 相关仓库（类型） | 与这组存储的关系 | 管理、保存或使用什么 | 访问方式与边界 |
