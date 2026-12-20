@@ -86,6 +86,10 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 | [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **经 K 投递学习候选、查询、登记采用和反馈** | P 在 D5 保留原请求和 K 返回的完整成功回执。 | 对已选知识的任务，P 在执行器预检后[重新检查](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L67-L77)原使用、指定版本及其材料，再决定能否提交。 |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **计划经 K：递交候选、读取资格** | 业务确需正式知识时，通过 K 接口递交候选或使用已获准版本，并记录业务关联。 | 按需接入；普通阅读、编辑或草稿保存不以 K 为前置，工作台不能自行把 K 状态改成有效。 |
 
+**接入 P 前先确认 K 已升级。** P [要求使用已升级的原库](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L9)。误接格式 1 时，查询和选择仍可能成功，登记使用时 K 库返回 `UNSUPPORTED_VERSION`。P 命令行可能只显示 `ADAPTER_ERROR` 和 `commit_state=unknown`。仅凭此错误无法判断原因，先核对所选实例和 [P 保留的原请求](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L53-L63)。
+
+若已确认是格式问题，且 P 的采用请求仍为 `PENDING`，在[原库升级](INTERFACE.md#存储格式升级)后，用原 `run_id` 和 `call_id` 调用 P 的 [`resume-knowledge`](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L39-L41)。P 先查 K 回执。若 K 尚未登记，已取消或已被替换的尝试不能补做采用，K 也会拒绝对已被替代或退休的版本登记新使用。
+
 **回执和材料状态可以不同。** 例如，版本引用两份材料，其中一份来自审查者。若这份材料缺失，K 查询原使用回执时仍可返回 `observation.record_status=AVAILABLE`，对应材料却是 `UNAVAILABLE`。临时读取故障也可能让材料状态变为 `UNKNOWN`。两种情况下，依赖该材料的新使用都无法登记。重放原登记请求返回原回执和本次观察，不增加使用次数。若材料记录仍在但原件不可读，审查者可明确拒绝候选，不能据此接受候选。
 
 **怎样核对一次使用的反馈？** `get("usage", usage_id)` 返回的 `materials` 反映原知识版本的依据是否可读。若 `record.latest_feedback_id` 有值，用该 ID 调用 `get("feedback", feedback_id)`，核对 `record.usage_id` 和 `record.version_id`，再按 `record.material_id` 调用 `read_material`。读旧反馈时，`materials` 只反映那条反馈的原件。即使旧原件已核实，更正原件也可能不可读。若两次读取之间 `latest_feedback_id` 已变化，须重新核对最新记录。

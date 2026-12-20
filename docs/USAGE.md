@@ -216,7 +216,9 @@ query 返回知识文本、准确版本和材料来源。read-material 返回经
 
 ## 中断后接续
 
-先使用原 scope、operation、request_id 核对成功记录：
+初始化中断时先核对原目标目录，保留现场。升级中断时按[原库升级步骤](INTERFACE.md#存储格式升级)核对结果。`init` 和 `upgrade` 都没有业务请求 ID。
+
+通过 `write` 提交的请求可以用原 `scope`、`operation` 和 `request_id` 核对成功记录。例如，下面的命令查询一次材料发布。
 
 ```sh
 operational-knowledge --store /absolute/private/knowledge operation \
@@ -250,7 +252,7 @@ resume 使用原持久输入核对和接续，不需重新提供文本。propose
 
 当前记录无法完整观察时，operation 仍可返回已经核对的原 receipt；observation.record_status 为 UNAVAILABLE 或 UNKNOWN，record/materials 为 null，error 说明此次观察失败。不要把“历史提交已确认”当作“当前内容可以使用”。
 
-STORE_INVALID 表示已定位的本地记录、索引或引用无法一致核对；保留原目录和请求调查原因，不能换请求 ID 绕过或自动重写记录。正常的上一版知识库可直接读取与接续原材料请求；新增生命周期操作前显式 upgrade，这不意味着未知来源的副本已具备恢复启用资格。
+STORE_INVALID 表示已定位的本地记录、索引或引用无法一致核对；保留原目录和请求调查原因，不能换请求 ID 绕过或自动重写记录。格式 1 的库可直接读取并接续原材料请求。需要登记使用时，先将选定原库显式升至格式 2。
 
 SQLite 进程中断后若留下热回滚日志，打开原知识库会在 SQLite 明确要求时尝试一次原库回滚，再检查身份并读取。不要手工删除 `knowledge.sqlite-journal`，也不要复制仍在变化的单个数据库文件来绕过错误。忙错误先确认原写入者；恢复写权限或存储问题后沿原路径重开，再查询原 operation/pending。恢复未提交页面不会重做 Ledger 发布或生产任务，详见[公共接口](INTERFACE.md)。
 
@@ -265,4 +267,4 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 
 验证 wheel 时，在独立环境安装上述两个 wheel，从仓外用 `python -I -m unittest discover -s /absolute/path/to/this-repo/tests -v` 运行同一组测试，并运行合成示例；这样可核对安装包的实际调用路径。测试只使用临时数据，强制退出钩子只存在于测试脚本。
 
-本版本不提供 P 自动接入、多租户鉴权或快照恢复启用。旧知识目录副本不能仅因引用齐全就直接作为当前库使用；真实消费及组合恢复按[实施计划](IMPLEMENTATION_PLAN.md)后续推进。
+本版本不提供 P 自动接入、多租户鉴权或恢复副本自动启用。旧副本即使引用齐全，仍须核对恢复点和后续决定。[实施计划](IMPLEMENTATION_PLAN.md)记录了已验证的同机原路径切换和恢复后的实际使用，以及仍待验证的跨机切换。

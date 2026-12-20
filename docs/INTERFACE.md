@@ -131,11 +131,15 @@ correct_feedback 同理。未提供 operation 时保持旧默认 publish_materia
 
 ## 存储格式升级
 
-新初始化库使用 SQLite user_version=2；请求 envelope/身份标记仍使用 operational-knowledge-v1，升级不改变 store_id 或 Ledger 绑定。正常打开格式 1 不迁移，原材料/候选/审查/查询及材料接续继续可用；新增生命周期操作返回 UNSUPPORTED_VERSION，须显式运行 `store.upgrade()` 或 CLI `upgrade`。
+当前新库使用 SQLite 格式 2（`user_version=2`）。格式 1 和 2 都沿用请求与身份标记 `operational-knowledge-v1`。打开旧库不会自动迁移。格式 1 仍可处理材料、候选、审查、查询及原材料接续。新登记使用、反馈与更正、提议修订和退休需要格式 2，在格式 1 上调用会返回 `UNSUPPORTED_VERSION`。
 
-升级前停用旧版调用者，并为所选原库保留一致性备份；升级只针对显式指定的知识目录，在一个 SQLite 事务内增加生命周期表/索引并更新格式号。原记录、事件、回执、待决输入与身份文件保持原样，Ledger 不写入。已升级时返回 format_version=2、upgraded=false；首次成功为 upgraded=true。事务失败回滚，提交未知时重开并沿原 upgrade 核对，不另建库；本版不提供降级或组合恢复启用。
+升级前确认原目录和 `store_id`，停用旧版调用者，保留一致性备份。对选定原库运行 `store.upgrade()` 或 CLI 的 `upgrade`。格式 1 在一次 SQLite 事务内增加生命周期表和索引并更新格式号。原记录、事件、回执、待决输入、身份文件及 Ledger 绑定保持不变。旧版 `0.1.0a1` 无法打开格式 2，本版不提供降级。
 
-旧版 0.1.0a1 不支持格式 2，不应继续使用旧版写入者。格式升级不等于旧快照已经可以成为当前知识实例；组合恢复与消费者切换仍是后续工作。
+**怎样确认升级结果？** 核对返回的 `store_id` 和 `format_version=2`。CLI 中这些字段在 `data` 内。`upgraded=true` 表示本次完成迁移，`false` 表示本次操作时库已是格式 2。已经使用格式 2 的 `0.1.0a2` 库无需再次迁移，仍须注意[长作用域的版本兼容性](#作用域兼容性010a3)。
+
+`upgrade` 没有请求 ID，不生成业务回执。提交结果未知或输出丢失时，排除占用或输出故障后，核对原目录和身份，在同一库重试 `upgrade`。重试返回 `upgraded=false` 可以确认当前格式，无法据此判断先前哪次调用完成了迁移。
+
+升级不读写 Ledger。即使原件暂时不可读，格式升级也可能成功。仍需另行核对原件和当前有效性。已有[同机原路径人工切换与恢复后采用记录](IMPLEMENTATION_PLAN.md#4-独立消费与组合恢复)。跨机切换仍待验证，K 没有自动启用恢复副本的接口。
 
 ## 准确材料引用与 Ledger 绑定
 
@@ -205,8 +209,8 @@ KnowledgeError 提供 code、message、commit_state、details；CLI 错误为同
 | --- | --- |
 | `not_committed` | 本次 K 领域操作未提交；不否认同键的旧提交 |
 | `pending` | 原发布意图已保存，材料尚未确认完整提交到 K；Ledger 可能部分或全部写入 |
-| `unknown` | 本地提交结果待核对；先查询原 operation/pending |
-| `committed` | 原 K 提交或初始化已确认，后续输出或观察仍可能失败 |
+| `unknown` | 本地提交结果待核对。业务请求查原 `operation`，材料或反馈发布另查 `pending`。初始化核对原目录，升级按[存储格式升级](#存储格式升级)处理 |
+| `committed` | 业务提交、初始化或升级操作已确认，后续输出或观察仍可能失败 |
 | `not_applicable` | 只读观察，不表示有写入被撤销 |
 
 CLI 成功退出 0，NOT_FOUND 为 3，CONFLICT/IDENTITY_CONFLICT 为 4，BUSY 为 6，其他领域错误为 2，文件/输出 I/O 失败为 1。成功或错误响应的写入、刷新失败均按 I/O 失败处理；已处理的 stdout 失败不会在解释器退出时再次刷新并覆盖退出码。进程被杀或输出管道失效可能没有完整 JSON；不能单凭退出码认定未提交，按原请求核对。
