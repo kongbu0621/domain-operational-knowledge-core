@@ -86,6 +86,8 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 | [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **经 K 投递学习候选、查询、登记采用和反馈** | P 在 D5 保留原请求和 K 返回的完整成功回执。 | 对已选知识的任务，P 在执行器预检后[重新检查](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L67-L77)原使用、指定版本及其材料，再决定能否提交。 |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **计划经 K：递交候选、读取资格** | 业务确需正式知识时，通过 K 接口递交候选或使用已获准版本，并记录业务关联。 | 按需接入；普通阅读、编辑或草稿保存不以 K 为前置，工作台不能自行把 K 状态改成有效。 |
 
+**P 选版时固定了哪些内容？** [选择结果中的 `item`](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/src/control_production_plane/knowledge.py#L261-L273) 保存谱系、版本、正文摘要、审查引用和适用条件或其摘要。它不保存完整任务上下文。两个任务即使额外字段不同，也可能得到相同的 `item`。P [登记采用](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/src/control_production_plane/knowledge.py#L328-L344)时按计划指定的版本重新核对，并把本次完整 `context` 写入 `start_use` 请求。若选定版本已被替代，P 不会自动改用正文相同的其他版本。
+
 **接入 P 前先确认 K 已升级。** P [要求使用已升级的原库](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L9)。误接格式 1 时，查询和选择仍可能成功，登记使用时 K 库返回 `UNSUPPORTED_VERSION`。P 命令行可能只显示 `ADAPTER_ERROR` 和 `commit_state=unknown`。仅凭此错误无法判断原因，先核对所选实例和 [P 保留的原请求](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L53-L63)。
 
 若已确认是格式问题，且 P 的采用请求仍为 `PENDING`，在[原库升级](INTERFACE.md#存储格式升级)后，用原 `run_id` 和 `call_id` 调用 P 的 [`resume-knowledge`](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L39-L41)。P 先查 K 回执。若 K 尚未登记，已取消或已被替换的尝试不能补做采用，K 也会拒绝对已被替代或退休的版本登记新使用。
@@ -118,6 +120,8 @@ P 管理生产目标及执行协调过程。知识资格来自 K，机器执行�
 1. P 为一次[学习候选投递](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L85-L113)固定 `publish_material` 和 `propose` 两个请求。前者保存生产观察，后者引用这份材料，还可附加至多 7 个已有 K 材料 ID。材料的 `context` 描述来源，候选的 `conditions` 限定新任务的适用范围。
 2. P 用自己的 `candidate_id` 查询或接续投递。若 K 已提交但响应丢失，P 可能仍显示 `PENDING`。沿原投递接续并核对回执。P 的 `RECEIVED` 只确认已收到 K 的提案回执。
 3. 从投递结果的 `receipts.propose.result` 取 K 的 `candidate_id` 和 `candidate_sha256`。用 K 的 `get("candidate", candidate_id)` 查当前状态，审查前核对正文、条件和材料。接受或拒绝均由 K 记录，P 的 `admission=NOT_REQUESTED` 不能用来判断 K 是否已审查。要查理由，使用 K 的 `review` 回执中的 `result.review_id` 读取审查记录。
+
+P 的投递调用 `propose`。即使列入旧版的全部依据，接受新候选也不会替代旧版。要修订原谱系，须通过 K 的 [`propose_revision`](INTERFACE.md#使用反馈和版本变更) 指定目标版本。候选在版本退休后仍显示 `ACCEPTED`，当前有效性要查版本的 `state`。
 
 <a id="d6"></a>
 

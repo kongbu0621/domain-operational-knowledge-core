@@ -52,7 +52,9 @@ K_CONTEXT=/absolute/private/task-context.json
 | 查询失败 | 保留退出码和错误，例如权限、材料不可读或实例不一致；修复后可有界重试原只读查询，不解释为空结果 |
 | 查询成功并命中 | 阅读内容、条件与来源，判断是否适用于实际工作；查询本身没有登记采用 |
 
-使用返回的准确 ID 读取版本及材料，下面的示例 ID 同样需要替换：
+**同一段正文出现多次时选哪条？** 不同谱系的有效版本可以同时命中。先核对每条的 `lineage_id`、适用条件、审查记录和依据，再选定 `version_id`。正文摘要相同也可能对应不同版本。结果按版本 ID 排序，第一条不代表最新或最适用。
+
+用选定的版本 ID 和材料 ID 替换下面的示例值。
 
 ```sh
 "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
@@ -60,6 +62,8 @@ K_CONTEXT=/absolute/private/task-context.json
 "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
   read-material --id material:returned-id
 ```
+
+`get --kind version` 中的 `version` 指记录类型。核对 `data.record.kind` 是否为任务需要的知识类型，尤其是直接使用既有版本 ID 时。`start_use` 按版本 ID 登记，不接收预期的 `kind`，也不要求先有查询记录。
 
 `get` 退出 0 只说明本次取得了记录。检查 `data.record.state` 后，还要逐项检查 `data.materials[].status`。例如，旧材料库缺少某个原件时，知识版本可能仍是 `ACTIVE`，该项却是 `UNAVAILABLE`。遇到 `UNKNOWN` 也不能确认该材料可读。
 
@@ -95,7 +99,7 @@ K_CONTEXT=/absolute/private/task-context.json
   write --request /absolute/private/start-use.json
 ```
 
-首次登记该使用时，K 核对版本仍为 `ACTIVE`、条件匹配且材料可读。原请求重放可返回历史回执。回执只证明当时登记成功，不授予行动权限。后续完成实际工作和核验后，使用同一 `usage_id` 提交 `complete_use`，其 `material.source_ref` 必须等于原 `consumer_ref`，`task_ref` 和 `context` 也必须与原使用一致。
+首次登记该使用时，K 核对版本仍为 `ACTIVE`、条件匹配且材料可读。原请求重放可返回历史回执。回执只证明当时登记成功，不授予行动权限。后续完成实际工作和核验后，使用同一 `usage_id` 提交 `complete_use`，其 `material.source_ref` 必须等于原 `consumer_ref`，`task_ref` 和 `context` 也必须与原使用一致。即使某个上下文字段未用于条件匹配，反馈时也要保留。
 
 以下反馈仅示意字段，尚未代表任何真实工作完成。实际反馈应填写观察到的结果、检查、交付引用及知识的具体作用，不能照抄示例充当成功记录：
 

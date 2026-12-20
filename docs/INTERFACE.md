@@ -112,7 +112,9 @@ complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始�
 
 没有原使用记录的结果不能用 complete_use 伪造先前采用；该操作返回 NOT_FOUND 且不写 Ledger。将结果通过 publish_material 保存，并在 gaps 明确填写例如 `MISSING_USAGE_RECORD: usage:missing; adoption was not registered`。它是带关联缺口的运行材料，可供审查，不计作已登记使用的完成反馈。
 
-propose_revision 只产生待审候选。其 candidate_sha256 同时绑定 expected_version_id；ACCEPT 时再次检查目标仍有效，同一事务内将旧版本置为 SUPERSEDED、在原 lineage_id 下建立唯一 ACTIVE 新版本，并保存审查、版本关系和回执。两个竞争修订只有一个生效；过期候选保留待审并报告 CONFLICT，仍可显式 REJECT。本版不跨 kind/谱系合并，不自动重新激活退休版本。
+`propose_revision` 只产生待审候选。`candidate_sha256` 同时绑定 `expected_version_id`。首次接受修订（`ACCEPT`）时，K 再次检查目标仍有效，在同一事务内将旧版本置为 `SUPERSEDED`，在原 `lineage_id` 下建立唯一的 `ACTIVE` 新版本，并保存审查、版本关系和回执。两个竞争修订至多一个生效。过期候选保留待审，接受时报告 `CONFLICT`，仍可显式拒绝（`REJECT`）。本版不跨类型或谱系合并，不自动重新激活退休版本。
+
+修订候选的 `conditions` 完整替换旧条件，K 不会从旧版本或材料的 `context` 补齐字段。例如，原条件为 `{"platform":"linux","language":"python"}`，修订只写 `{"language":"python"}`，接受后其他平台的 Python 任务也能匹配。显式写 `{}` 时，同一 `kind` 下任何合法上下文都满足条件，包括空上下文。省略 `conditions` 则返回 `INVALID_INPUT`。
 
 retire 核对准确当前版本，不能把旧版本的退休请求应用到新版本。相同退休决定可复用，改变主体、理由或依据冲突。已登记使用不锁住知识；退休或替代后仍可提交其原版本的迟到反馈和更正。旧使用登记重放返回原 receipt，observation.record.version_state 显示本次观察的 ACTIVE/SUPERSEDED/RETIRED，不能把历史成功当作新使用许可。
 
@@ -197,7 +199,9 @@ observation 与历史 receipt 分开，包含本次读取时间、对象当前�
 
 `get` 读取指定记录，记录本身缺失或绑定矛盾时会报错。记录可核对、原件无法核实时，`get` 可以成功并在 `materials` 中逐项报告 `UNAVAILABLE` 或 `UNKNOWN`。CLI 的字段位于 `data.materials`。同一原件缺失时，`read-material` 和需要它的查询页会失败。例如 Ledger 找不到已引用的 Blob，K 可返回 `MATERIAL_UNAVAILABLE`，其中 `details.ledger_code=NOT_FOUND`。
 
-query 按 kind 相等且 conditions 的每个键值均在 context 中精确匹配筛选 ACTIVE 版本；结果按 version_id 排序，limit 为 1–20，after 为上一页游标，末页 next_after=null。每页是一次独立观察；发生并发更新时不宣称跨页快照。返回知识文本、精确版本、内容摘要、审查/候选引用及已核对材料。匹配结果的必需材料不可用时明确失败，不静默漏掉该知识。查询不登记实际采用，usage_recorded=false。
+`query` 筛选 `kind` 相同且 `conditions` 中每个键值都在 `context` 中精确匹配的 `ACTIVE` 版本。结果按 `version_id` 排序，`limit` 为 1–20，`after` 为上一页游标，末页 `next_after=null`。每页是一次独立观察，发生并发更新时不保证跨页快照。查询不登记实际采用，`usage_recorded=false`。
+
+每条结果包含知识正文、准确版本、审查和候选引用及已核对的材料。本页所需材料不可用时查询失败，不会静默跳过该版本。`content_sha256` 只计算 `content` 的 UTF-8 字节，不含类型、条件或材料。即使正文摘要相同，也要按 `lineage_id` 区分谱系，按 `version_id` 选定具体版本。
 
 ## 限额与错误
 
