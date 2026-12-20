@@ -96,6 +96,10 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 
 **恢复副本中的版本还有效吗？** P 在执行前核对原采用回执、版本和材料，看到的是所连接的 K 的状态。若快照早于替代或退休，原回执可以完全一致，材料也都可读，旧库仍显示 `ACTIVE`。按 [P 的组合恢复演练](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/COMBINED_RECOVERY.md#L24-L30)，从副本之外核对恢复点，用 `get_operation` 逐笔比对已知的后续审查或退休回执。缺少已知决定，或无法确认后续历史是否完整时，副本只供历史核对，不能据此开始新使用或执行任务。
 
+**一次使用实际引用了哪些依据？** 从 `get("usage", usage_id)` 取原 `record.version_id`，再用 `get("version", version_id)` 查该版的 `material_ids`。按 `candidate_id` 和 `review_id` 分别读取候选和审查，区分候选的 `material_ids` 与审查的 `evidence_material_ids`。逐份用 `get("material", id)` 查任务、来源和结果声明，用 `read_material(id)` 核对准确引用和原件。
+
+例如，两条材料的 `claimed_outcome` 分别为 `SUCCEEDED` 和 `FAILED`，却指向同一 Ledger 的同一 Artifact 和 Version。两条都可显示 `VERIFIED`。审查限额按两个材料 ID 计算，原件只有一份。此时应核对任务和原始记录，不能把两条声明当作独立佐证。
+
 **怎样核对一次使用的反馈？** `get("usage", usage_id)` 返回的 `materials` 反映原知识版本的依据是否可读。若 `record.latest_feedback_id` 有值，用该 ID 调用 `get("feedback", feedback_id)`，核对 `record.usage_id` 和 `record.version_id`，再按 `record.material_id` 调用 `read_material`。读旧反馈时，`materials` 只反映那条反馈的原件。即使旧原件已核实，更正原件也可能不可读。若两次读取之间 `latest_feedback_id` 已变化，须重新核对最新记录。
 
 P 的[反馈接口](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L63-L65)只投递初始反馈。更正由调用方通过 K 的 `correct_feedback` 追加。P 保存的初始回执仍指向原反馈，不能靠重试 P 的投递来改写它。

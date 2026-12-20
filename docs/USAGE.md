@@ -206,7 +206,9 @@ operational-knowledge --store /absolute/private/knowledge init \
 operational-knowledge --store /absolute/private/knowledge write --request /absolute/private/material-request.json
 ```
 
-已有材料采用 register_material，提供完整准确的 reference；新文本原件采用 publish_material。两者均需要明确 source_ref、task_ref、context、claimed_outcome 和 gaps。K 不把文件名或最新版本当作来源，也不凭日志文本猜测任务身份。
+新文本用 `publish_material` 发布。已有原件用 `register_material` 登记，提供[完整准确的 `reference`](INTERFACE.md#准确材料引用与-ledger-绑定)。两者都要填写 `source_ref`、`task_ref`、`context`、`claimed_outcome` 和 `gaps`。登记时从目标版本的 `external_source_refs` 核对 `task_ref`，不要根据文件名或最新版本猜测任务身份。
+
+写入成功后，`replayed` 表示是否重放原请求，`receipt.result.reused` 表示该请求首次处理时是否复用了已有材料。重放一笔曾复用材料的请求，两项都为 `true`。另查 `observation.record_status`，记录可用时再看 `observation.materials[].status`，确认原件当前是否可读。
 
 propose 引用已登记 material_id；review 使用 propose 返回的 candidate_id 和 candidate_sha256，明确 ACCEPT 或 REJECT、reviewer、reason 和材料依据。审查字符串用于归因，调用者必须位于受信本地权限边界内。
 
@@ -256,6 +258,8 @@ operational-knowledge --store /absolute/private/knowledge resume --scope example
 响应编码损坏、存在重复 JSON 字段或无法完整解析时，保留原始输出并沿原请求核对，不能用替换解码后的文本或最后一个同名字段确认成功。诊断 stderr 与结构化 stdout 分别处理；诊断内容本身不替代回执和预期状态。
 
 resume 使用原持久输入核对和接续，不需重新提供文本。propose/propose_revision/review/register_material/start_use/retire 均为单次 K 事务，丢响应后用原请求查询或原样重试。不要换请求 ID、改内容或重跑生产任务来猜测旧写入结果。身份冲突保留原件，核对所选库和原请求。
+
+**材料 ID 已被占用时，接续哪笔请求？** 例如，`publish_material` 已保存待决请求，此时用同一材料 ID 调用 `register_material`，可能得到 `code=PENDING` 和 `commit_state=not_committed`。待决的是原发布请求。本次登记没有提交，也不能用 `resume --operation register_material` 接续。先按原发布的作用域、操作和请求 ID 核对 `pending`。原发布成功后，再用同一材料 ID 改做登记会返回 `CONFLICT`。
 
 **接续反馈时显式指定操作。** `pending` 和 `resume` 省略 `--operation` 时均使用 `publish_material`。同一作用域下，材料发布和反馈可以使用相同的请求 ID。此时省略操作名可能取回材料发布的成功回执，反馈仍待决。初始反馈用 `--operation complete_use`，更正用 `--operation correct_feedback`。
 

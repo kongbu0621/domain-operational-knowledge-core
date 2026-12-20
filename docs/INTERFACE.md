@@ -70,14 +70,14 @@ material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(sc
 | operation | body 必需字段 | 结果 |
 | --- | --- | --- |
 | `publish_material` | `material_id source_ref task_ref context claimed_outcome gaps text` | 保存有界 UTF-8 原件到 Ledger，再提交材料记录 |
-| `register_material` | 同上，将 `text` 替换为 `reference` | 读取已有准确版本、核对全部预期内容，再登记材料引用；不写 Ledger |
+| `register_material` | 同上，将 `text` 替换为 `reference` | 首次登记该材料时，核对已有版本及全部预期内容，保存引用。复用已有材料不要求原件当前可读。两种情况均不写 Ledger |
 | `propose` | `proposal_id kind content conditions material_ids` | 引用已有材料，创建待审候选；同 scope/proposal_id 同内容返回同一候选 |
 | `review` | `candidate_id candidate_sha256 decision reviewer reason evidence_material_ids` | 同候选一个终态决定；ACCEPT 创建一个有效知识版本，REJECT 不创建知识 |
 
 未知字段、重复 JSON key、非法 UTF-8、BOM、孤立 surrogate、浮点数、NaN、Infinity 均拒绝。所有字段均必需，不隐式填补缺少的来源、条件或缺口数组。
 
 - 稳定 K ID 长 3–128 个 ASCII 字符，首字符为字母或数字，其余允许字母、数字、`.`、`_`、`:`、`/`、`-`。请求 `scope` 为非空、无 NUL、最多 256 UTF-8 bytes 的字符串；ASCII 名称最多 256 字符，非 ASCII 名称按 UTF-8 编码长度计，不按显示字符数计。
-- source_ref、task_ref、reviewer 最多 512 UTF-8 bytes，reason 最多 4096 bytes；字符串拒绝 NUL。task_ref 同时拒绝 U+0000–U+001F 和 U+007F 控制字符，与 Ledger 来源引用约束一致；在保存发布意图或写 Ledger 前检查。
+- `source_ref`、`task_ref`、`reviewer` 各为 1–512 UTF-8 字节，`reason` 为 1–4096 字节。字符串拒绝 NUL。`task_ref` 还拒绝 U+0000–U+001F 和 U+007F。K 在保存发布意图或写 Ledger 前检查这些字段。
 - `claimed_outcome` 为 SUCCEEDED、FAILED、CANCELLED 或 UNKNOWN，表示调用方声明，K 不验证外部任务执行事实。
 - `context`、`conditions` 为最多 16 项的字符串映射；键匹配 `[a-z][a-z0-9_]{0,31}`，值 1–256 UTF-8 bytes。
 - `kind` 为 1–64 UTF-8 bytes 的类型名；content 为 1–65536 UTF-8 bytes，text 允许空内容且至多 65536 bytes。
@@ -169,7 +169,11 @@ reference 恰含 artifact_id、version_id、entries。entries 与实际根内容
 - 每个 Blob 为 0–64 KiB。`byte_length` 必须为整数，不能为布尔值。
 - 按不同的 `blob_ref` 累计，内容最多 256 KiB。多个条目引用同一 Blob 时，摘要和长度必须一致，容量只计一次，所有条目仍须保留。不同 `blob_ref` 即使摘要相同也分别计入。
 
-读取先确认 Version 属于 Artifact，再核对 Root、Manifest、Blob descriptor 和实际字节。task_ref 必须出现在该 Version 的 external_source_refs 中；publish_material 会按原输入设置该来源。此处只校对显式来源一致，不声称 metadata 能证明观察真实、替调用方解析日志或授予行动权限。
+`artifact_id`、`version_id`、`blob_ref` 使用 Ledger 的 [`StableId` 规则](https://github.com/kongbu0621/infra-artifact-ledger/blob/80df88249b065a72c729469272e45766f20630e9/docs/INTERFACE_PROFILE.md#L31-L38)，最长 256 个 ASCII 字符。K 自己的 `material_id` 最长 128 个。读取时先确认 Version 属于 Artifact，再核对 Root、Manifest、Blob 描述和实际字节。
+
+`register_material` 要求 `task_ref` 与目标 Version 的 `external_source_refs` 中至少一项完全相同。来源列表为空或没有匹配项时，首次登记返回 `IDENTITY_CONFLICT`。Ledger 的来源引用最多 512 个字符，K 的 `task_ref` 最多 512 个 UTF-8 字节。超出字节上限会返回 `INVALID_INPUT`，不能截短原值来匹配。
+
+`publish_material` 把 `task_ref` 写入新版本的来源列表。`source_ref` 记录调用方声明的来源，K 不要求它也列在 `external_source_refs` 中。原件校验通过不能证明来源归属或结果声明属实。
 
 本版使用 Ledger `0.2.0a1` 的 `bounded-local-v0.1` 公共接口。较早验证的提交 `be50effeced6ba92d74f24bf5cb4478c9a65fc9d` 与原设计基线 `58b08fa9cb188c48feec45592a0f775c7178fd7a` 仅相差 README。后续提交 `80df88249b065a72c729469272e45766f20630e9` 保留相同包版本，但运行代码有变化。两个提交分别构建并通过 K 的合成测试，结论限于所测接口。K 仅导入 Ledger 根包，不读取其私有表。
 
@@ -183,7 +187,7 @@ resume 核对原 Ledger 操作的幂等身份、指纹及结果；尚未找到�
 
 材料还需对应唯一的初次创建回执及其事件原件；后续 reused 回执不能替代初次创建绑定。register_material 直接核对结构化材料、准确引用与原请求指纹；publish_material 读取原文字节后重建原请求，核对来源、任务、上下文、结果声明、缺口和正文，并核对原请求确定的 Artifact/Version/Blob 身份。即使另一版本正文完全相同，也不能替换原版本。发现材料绑定不一致时拒绝读取、查询或新准入，原成功回执仍单独保留。
 
-发布原件不可读时，仍可返回结构化记录与明确的材料 UNAVAILABLE/UNKNOWN，但不能据此声明全部材料绑定已重新验证。相同逻辑材料换请求 ID 时，利用这次提供的原正文核对已有记录及初次请求，不产生新原件；该复用回执仍不证明原件当前可读。材料读取检查兼容旧记录，不补写原材料摘要。存储格式升级另由显式 upgrade 完成。
+对 `publish_material` 和 `register_material`，保持 `scope`、操作和完整 `body` 不变，仅换请求 ID，K 会在新回执中标记 `result.reused=true`。发布时用请求中的正文核对原记录，登记时用准确引用核对。原件暂时不可读时，复用仍可提交，当前材料状态另报 `UNAVAILABLE` 或 `UNKNOWN`。同一 `material_id` 改用其他作用域、操作或内容会冲突。材料读取检查兼容旧记录，不补写原材料摘要。存储格式升级另由显式 `upgrade` 完成。
 
 pending 提供原请求及最近失败诊断；诊断 JSON 损坏或报告超限可能使这次报告读取失败。resume 独立读取并核对原持久意图或成功回执，不依赖诊断报告的解码和输出大小。诊断错误不删除原件，也不阻止已验证原请求按原 Ledger 身份接续；请求或回执自身的矛盾仍拒绝。
 
