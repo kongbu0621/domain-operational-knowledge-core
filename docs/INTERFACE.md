@@ -94,7 +94,7 @@ material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(sc
 | `complete_use` | usage_id、material | 返回 feedback_id/material_id；保存一次初始反馈及其运行材料 |
 | `correct_feedback` | usage_id、expected_feedback_id、material | 追加时 expected_feedback_id 必须指向该使用当前的反馈，返回新的 feedback_id/material_id |
 | `propose_revision` | propose 的全部字段，加 expected_version_id | 返回候选 ID/摘要；目标必须当前有效，kind 不变，材料须包含目标版本未引用过的材料 ID |
-| `retire` | expected_version_id、reviewer、reason、evidence_material_ids | 返回 retirement_id；核对该准确版本仍有效及退休依据可读 |
+| `retire` | expected_version_id、reviewer、reason、evidence_material_ids | 首次退休时核对指定版本仍有效且所列退休依据可读，返回 `retirement_id` |
 
 usage_id 是调用方指定的全库唯一稳定 ID。consumer_ref、task_ref、context 沿用材料相应字段的类型与限额。相同 usage_id 和完全相同的作用域/内容换请求 ID 只复用原使用；变更任务、版本或上下文冲突。查询命中不产生 usage，使用登记也不证明外部业务实际执行或授予行动权限。
 
@@ -116,7 +116,11 @@ complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始�
 
 修订候选的 `conditions` 完整替换旧条件，K 不会从旧版本或材料的 `context` 补齐字段。例如，原条件为 `{"platform":"linux","language":"python"}`，修订只写 `{"language":"python"}`，接受后其他平台的 Python 任务也能匹配。显式写 `{}` 时，同一 `kind` 下任何合法上下文都满足条件，包括空上下文。省略 `conditions` 则返回 `INVALID_INPUT`。
 
-retire 核对准确当前版本，不能把旧版本的退休请求应用到新版本。相同退休决定可复用，改变主体、理由或依据冲突。已登记使用不锁住知识；退休或替代后仍可提交其原版本的迟到反馈和更正。旧使用登记重放返回原 receipt，observation.record.version_state 显示本次观察的 ACTIVE/SUPERSEDED/RETIRED，不能把历史成功当作新使用许可。
+`retire` 只针对 `expected_version_id`。首次退休核对的是 `evidence_material_ids` 列出的材料。未列入的原知识材料即使暂时不可读，也不妨碍凭其他可核实的依据退休。若修订先获接受，针对旧版本的退休请求返回 `CONFLICT`，不会转到新版本。若退休先提交，针对该版本的待审修订不能再被接受。
+
+同一版本只能有一个退休决定。使用未占用的请求键，即使作用域不同，只要 `body` 完全相同，就可取得复用回执，`result.reused=true`，`retirement_id` 保持不变。改变审查者、理由、依据或仅调换依据顺序都会返回 `CONFLICT`。重放或复用时，即使原退休依据已不可读，仍可返回历史决定。记录可用时，逐项核对 `observation.materials`。
+
+已登记使用不锁住知识。退休或替代后仍可提交原版本的迟到反馈和更正。重放原使用登记会返回原回执。使用记录可读时，`observation.record.state_at_start` 保持 `ACTIVE`，`observation.record.version_state` 才是本次观察的 `ACTIVE`、`SUPERSEDED` 或 `RETIRED`。历史成功不授予新使用许可。
 
 `get("usage", usage_id)` 返回原使用及 `record.version_state`。`get("feedback", feedback_id)` 返回指定反馈、原知识版本和 `record.predecessor_id`。两者的 `record.latest_feedback_id` 均指向本次观察时该使用最新已提交的反馈。初始反馈尚未提交时，使用记录的该字段为 `null`，更正待决时仍指向更正前的反馈。判断原请求是否待决须另查 `pending`。
 

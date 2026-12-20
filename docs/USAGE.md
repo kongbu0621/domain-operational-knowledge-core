@@ -180,9 +180,25 @@ python3.12 -m venv .venv
 .venv/bin/python examples/knowledge_lifecycle.py /absolute/private/new-lifecycle-example
 ```
 
-示例在独立合成目录完成：材料 → 候选与接受 → 精确版本使用登记 → 效果材料 → 审查修订 → 退休。重开后核对旧版本与原使用仍关联、最新版本不再进入主动查询。示例保留各请求 JSON，便于用 CLI 查询原回执；数据和效果均明确为合成，不代表 P 或真实 Agent 已采用。
+示例在独立目录发布合成材料、审查候选、登记使用、提交反馈，随后接受修订并退休新版。重开后，原使用仍指向已被替代的旧版（`SUPERSEDED`），退休的是新版（`RETIRED`）。示例保留各请求 JSON，数据和效果均为合成，不代表 P 或真实 Agent 已采用。
 
-若使用 0.1.0a1 创建的原知识库，先停用旧版调用者、保留一致性备份，再显式升级所选知识目录：
+用示例的 `retirement.json` 中的请求标识查退休回执。将下列路径换成实际示例目录下的 `knowledge`。
+
+```sh
+operational-knowledge --store /absolute/private/new-lifecycle-example/knowledge operation --scope example:operator --operation retire --request-id request:retirement
+```
+
+将下一条命令的 `retirement:returned-id` 换成上一步的 `data.receipt.result.retirement_id`。`get --kind version` 能查到版本状态，但不返回退休决定 ID。
+
+```sh
+operational-knowledge --store /absolute/private/new-lifecycle-example/knowledge get --kind retirement --id retirement:returned-id
+```
+
+核对 `data.record.version_id` 与示例输出的 `revised_version` 一致，再查 `reviewer`、`reason` 和 `evidence_material_ids`。逐项检查 `data.materials[].status`。若依据来自反馈，还应[另查后续更正](DATABASE_MAP.md#d4)。
+
+## 升级既有知识库
+
+上面的合成示例使用新库，无需升级。若使用 0.1.0a1 创建的原知识库，先停用旧版调用者，保留一致性备份，再按[存储格式升级](INTERFACE.md#存储格式升级)核对目标目录。确认后对所选原库执行以下命令。
 
 ```sh
 operational-knowledge --store /absolute/private/knowledge upgrade

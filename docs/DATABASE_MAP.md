@@ -94,6 +94,10 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 
 **回执和材料状态可以不同。** 例如，版本引用两份材料，其中一份来自审查者。若这份材料缺失，K 查询原使用回执时仍可返回 `observation.record_status=AVAILABLE`，对应材料却是 `UNAVAILABLE`。临时读取故障也可能让材料状态变为 `UNKNOWN`。两种情况下，依赖该材料的新使用都无法登记。重放原登记请求返回原回执和本次观察，不增加使用次数。若材料记录仍在但原件不可读，审查者可明确拒绝候选，不能据此接受候选。
 
+**退休后，三类材料分别怎么查？** 例如，一次使用的初始反馈报告失败，审查者据此退休版本。此时一笔反馈更正仍待决。更正提交后，`latest_feedback_id` 指向新反馈，退休记录仍引用原反馈材料，版本仍为 `RETIRED`。分别核对版本的 `material_ids`、[退休决定](USAGE.md#完整生命周期示例)的 `evidence_material_ids` 和最新反馈的 `material_id`。
+
+P 在执行前核对原知识版本的材料。对已退休的版本，若这些材料不可读，检查可能先返回 `KNOWLEDGE_UNAVAILABLE`。材料恢复后，P 仍会因版本已退休返回 `NOT_READY`。两种情况都阻止提交，均不能据此判断退休依据是否可读。
+
 **恢复副本中的版本还有效吗？** P 在执行前核对原采用回执、版本和材料，看到的是所连接的 K 的状态。若快照早于替代或退休，原回执可以完全一致，材料也都可读，旧库仍显示 `ACTIVE`。按 [P 的组合恢复演练](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/COMBINED_RECOVERY.md#L24-L30)，从副本之外核对恢复点，用 `get_operation` 逐笔比对已知的后续审查或退休回执。缺少已知决定，或无法确认后续历史是否完整时，副本只供历史核对，不能据此开始新使用或执行任务。
 
 **一次使用实际引用了哪些依据？** 从 `get("usage", usage_id)` 取原 `record.version_id`，再用 `get("version", version_id)` 查该版的 `material_ids`。按 `candidate_id` 和 `review_id` 分别读取候选和审查，区分候选的 `material_ids` 与审查的 `evidence_material_ids`。逐份用 `get("material", id)` 查任务、来源和结果声明，用 `read_material(id)` 核对准确引用和原件。
