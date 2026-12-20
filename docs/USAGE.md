@@ -143,45 +143,61 @@ K_CONTEXT=/absolute/private/task-context.json
 
 以下步骤适用于首次安装、且尚无选定环境的情况。已有可用环境时，沿用该机器和运行角色的实际路径，先按[连接已有实例](#连接已有实例)核对；`.venv` 只是下面的新安装示例。
 
-准备本仓和 `infra-artifact-ledger` 的源码。Ledger `0.2.0a1` 的[两个已核对提交](INTERFACE.md#准确材料引用与-ledger-绑定)包含不同的运行代码。先确认选定的提交，使用空的 `dist` 和尚不存在的虚拟环境目录。对已有的 `.venv` 重跑 `venv` 会保留已安装的包。即使换了 wheel，pip 也可能沿用满足版本要求的旧代码，且 `pip check` 仍通过。已有环境请保留，另选新路径并相应替换下文的 `.venv`。以下示例在 K 仓执行，请替换 Ledger 路径。
+先确认 K 和 Ledger 各自要构建的源码提交。Ledger `0.2.0a1` 的[两个已核对提交](INTERFACE.md#准确材料引用与-ledger-绑定)包含不同的运行代码。建议从两份全新检出构建。切换提交后，即使 `git status` 干净，两个仓库各自忽略的 `build/` 也可能把旧模块带入新 wheel。
+
+使用空的 `dist` 和尚不存在的虚拟环境目录。对已有的 `.venv` 重跑 `venv` 会保留已安装的包。即使换了 wheel，pip 也可能沿用满足版本要求的旧代码，且 `pip check` 仍通过。已有环境请保留，另选新路径并替换示例中的 `.venv`。
+
+在 K 仓执行下面两步，将 `LEDGER_SRC` 换成所选 Ledger 仓的绝对路径。构建失败时先解决报错，保留原环境。
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install setuptools==84.0.0 wheel==0.48.0
-.venv/bin/python -m pip wheel --no-build-isolation --no-deps /absolute/path/to/infra-artifact-ledger -w dist
-.venv/bin/python -m pip wheel --no-build-isolation --no-deps . -w dist
-.venv/bin/python -m pip install --no-index --find-links dist domain-operational-knowledge-core==0.1.0a3
+LEDGER_SRC=/absolute/path/to/infra-artifact-ledger
+K_PYTHON="$PWD/.venv/bin/python"
+(
+    set -e
+    unset PYTHONHOME PYTHONPATH
+    python3.12 -m venv .venv
+    "$K_PYTHON" -m pip install setuptools==84.0.0 wheel==0.48.0
+    "$K_PYTHON" -m pip wheel --no-build-isolation --no-deps "$LEDGER_SRC" -w dist
+    "$K_PYTHON" -m pip wheel --no-build-isolation --no-deps . -w dist
+    "$K_PYTHON" -m pip install --no-index --find-links dist domain-operational-knowledge-core==0.1.0a3
+)
 ```
 
-安装后可在 K 仓核对两个包的 Python 源文件。下面的检查要求 `dist` 中每个包各有一个 wheel，比较文件清单和字节。若不一致，先核对环境和构建来源，暂停连接实际知识库。
+在同一终端核对两仓源码、wheel 和安装目录中的 Python 文件清单与字节。只比较安装目录和 wheel 会漏掉构建时混入的文件。此检查只覆盖 `.py`，仍需确认选用的源码。若不一致，暂停连接实际知识库，先核对报错所指的构建或安装步骤。
 
 ```sh
-.venv/bin/python -I -B - <<'PY'
+"$K_PYTHON" -I -B - "${LEDGER_SRC:?请指定 Ledger 源码路径}" <<'PY'
+import sys
 from importlib.util import find_spec
 from pathlib import Path
 from zipfile import ZipFile
 
-for name in ("domain_operational_knowledge_core", "infra_artifact_ledger"):
+def sources(folder):
+    return {p.relative_to(folder.parent).as_posix(): p.read_bytes()
+            for p in folder.rglob("*.py")}
+
+for name, repo in (("domain_operational_knowledge_core", Path.cwd()),
+                   ("infra_artifact_ledger", Path(sys.argv[1]))):
     wheels = list(Path("dist").glob(f"{name}-*.whl"))
     if len(wheels) != 1:
         raise SystemExit(f"dist 中应有一个 {name} wheel，实际有 {len(wheels)} 个")
     wheel = wheels[0]
+    expected = sources(repo / "src" / name)
+    with ZipFile(wheel) as package:
+        paths = [p for p in package.namelist() if p.endswith(".py")]
+        packed = {p: package.read(p) for p in paths}
+    if not expected or len(paths) != len(packed) or expected != packed:
+        raise SystemExit(f"{wheel} 与 {repo} 的 Python 源文件不一致")
     spec = find_spec(name)
     if spec is None or not spec.origin:
         raise SystemExit(f"当前解释器找不到 {name} 的源文件")
-    folder = Path(spec.origin).parent
-    with ZipFile(wheel) as package:
-        expected = {p: package.read(p) for p in package.namelist()
-                    if p.startswith(name + "/") and p.endswith(".py")}
-    actual = {p.relative_to(folder.parent).as_posix(): p.read_bytes()
-              for p in folder.rglob("*.py")}
-    if not expected or expected != actual:
+    if sources(Path(spec.origin).parent) != packed:
         raise SystemExit(f"{name} 与 {wheel} 的 Python 源文件不一致")
     print(name, "OK")
 PY
 ```
 
-下文的 `operational-knowledge` 指所选环境安装的命令。按上例安装且未激活虚拟环境时，从 K 仓使用 `.venv/bin/operational-knowledge`。
+下文用 `"$K_PYTHON" -I -B -m domain_operational_knowledge_core` 调用与 `operational-knowledge` 相同的 CLI。`-I` 忽略继承的 `PYTHONPATH`，避免核对后又从其他源码目录加载旧版。即使直接指定 `.venv/bin/operational-knowledge`，也可能受 `PYTHONPATH` 影响。另开终端时，先将 `K_PYTHON` 设为已核对的解释器绝对路径。
 
 运行时只依赖 Ledger 和 Python 标准库；无需 P、Local Hand、模型账户或网络服务。构建工具与 wheel 可以预先准备，安装后的本地调用可离线进行。
 
@@ -190,7 +206,7 @@ PY
 提供一个尚不存在的输出目录，其父目录应已存在：
 
 ```sh
-.venv/bin/python examples/material_to_knowledge.py /absolute/private/new-knowledge-example
+"$K_PYTHON" -I -B examples/material_to_knowledge.py /absolute/private/new-knowledge-example
 ```
 
 示例通过 Ledger 公共 API 创建独立合成材料库和锚点，然后：
@@ -205,7 +221,7 @@ PY
 ## 完整生命周期示例
 
 ```sh
-.venv/bin/python examples/knowledge_lifecycle.py /absolute/private/new-lifecycle-example
+"$K_PYTHON" -I -B examples/knowledge_lifecycle.py /absolute/private/new-lifecycle-example
 ```
 
 示例在独立目录发布合成材料、审查候选、登记使用、提交反馈，随后接受修订并退休新版。重开后，原使用仍指向已被替代的旧版（`SUPERSEDED`），退休的是新版（`RETIRED`）。示例保留各请求 JSON，数据和效果均为合成，不代表 P 或真实 Agent 已采用。
@@ -213,13 +229,13 @@ PY
 用示例的 `retirement.json` 中的请求标识查退休回执。将下列路径换成实际示例目录下的 `knowledge`。
 
 ```sh
-operational-knowledge --store /absolute/private/new-lifecycle-example/knowledge operation --scope example:operator --operation retire --request-id request:retirement
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/new-lifecycle-example/knowledge operation --scope example:operator --operation retire --request-id request:retirement
 ```
 
 将下一条命令的 `retirement:returned-id` 换成上一步的 `data.receipt.result.retirement_id`。`get --kind version` 能查到版本状态，但不返回退休决定 ID。
 
 ```sh
-operational-knowledge --store /absolute/private/new-lifecycle-example/knowledge get --kind retirement --id retirement:returned-id
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/new-lifecycle-example/knowledge get --kind retirement --id retirement:returned-id
 ```
 
 核对 `data.record.version_id` 与示例输出的 `revised_version` 一致，再查 `reviewer`、`reason` 和 `evidence_material_ids`。逐项检查 `data.materials[].status`。若依据来自反馈，还应[另查后续更正](DATABASE_MAP.md#d4)。
@@ -229,7 +245,7 @@ operational-knowledge --store /absolute/private/new-lifecycle-example/knowledge 
 上面的合成示例使用新库，无需升级。若使用 0.1.0a1 创建的原知识库，先停用旧版调用者，保留一致性备份，再按[存储格式升级](INTERFACE.md#存储格式升级)核对目标目录。确认后对所选原库执行以下命令。
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge upgrade
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge upgrade
 ```
 
 普通打开不会升级。升级保留原记录、回执、事件、待决请求和 Ledger 绑定；不要用复制活动主库或重新初始化代替升级。新建目录已是格式 2，无需该步骤。
@@ -239,7 +255,7 @@ operational-knowledge --store /absolute/private/knowledge upgrade
 选择调用方已确认的一个 Artifact 作为该逻辑材料域的锚点；ID 和其完整 metadata 会被保存及核对。建立新的知识目录：
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge init \
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge init \
   --ledger-db /absolute/private/ledger.sqlite \
   --anchor-artifact artifact:known-anchor
 ```
@@ -247,7 +263,7 @@ operational-knowledge --store /absolute/private/knowledge init \
 材料请求的完整 JSON 样例见[请求形状](INTERFACE.md#请求形状)。保存为私有普通文件后提交：
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge write --request /absolute/private/material-request.json
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge write --request /absolute/private/material-request.json
 ```
 
 新文本用 `publish_material` 发布。已有原件用 `register_material` 登记，提供[完整准确的 `reference`](INTERFACE.md#准确材料引用与-ledger-绑定)。两者都要填写 `source_ref`、`task_ref`、`context`、`claimed_outcome` 和 `gaps`。登记时从目标版本的 `external_source_refs` 核对 `task_ref`，不要根据文件名或最新版本猜测任务身份。
@@ -259,9 +275,9 @@ propose 引用已登记 material_id；review 使用 propose 返回的 candidate_
 context.json 可写为 `{"platform":"linux"}`。查询与历史读取：
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge query --kind build-guidance --context /absolute/private/context.json
-operational-knowledge --store /absolute/private/knowledge get --kind version --id version:returned-id
-operational-knowledge --store /absolute/private/knowledge read-material --id material:build-001
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge query --kind build-guidance --context /absolute/private/context.json
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge get --kind version --id version:returned-id
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge read-material --id material:build-001
 ```
 
 query 返回知识文本、准确版本和材料来源。read-material 返回经校验的 Base64 字节；Manifest 的 entry_key 只是逻辑键，不应直接拼接为输出路径。查询不是实际使用登记；开始采用前调用 start_use，完成后调用 complete_use，字段见[使用与反馈接口](INTERFACE.md#使用反馈和版本变更)。
@@ -275,14 +291,14 @@ query 返回知识文本、准确版本和材料来源。read-material 返回经
 通过 `write` 提交的请求可以用原 `scope`、`operation` 和 `request_id` 核对成功记录。例如，下面的命令查询一次材料发布。
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge operation \
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge operation \
   --scope example:operator --operation publish_material --request-id request:material-001
 ```
 
 材料发布未完成或结果不明时，先查待决记录。
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge pending --scope example:operator --operation publish_material --request-id request:material-001
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge pending --scope example:operator --operation publish_material --request-id request:material-001
 ```
 
 **仅核对历史时，查到这里就停。** `resume` 会尝试写入。在 K 副本上接续待决发布，可能向[原绝对路径的 Ledger](INTERFACE.md#准确材料引用与-ledger-绑定)补写材料，成功回执却只记在发起接续的 K 副本中。不要用 `resume` 探测副本。
@@ -290,7 +306,7 @@ operational-knowledge --store /absolute/private/knowledge pending --scope exampl
 按下文核对原请求，确认当前 K 实例及其绑定的 Ledger 路径实际指向。确需接续时再运行下列命令。
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge resume --scope example:operator --operation publish_material --request-id request:material-001
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge resume --scope example:operator --operation publish_material --request-id request:material-001
 ```
 
 同一个请求 ID 不保证两份输入内容相同。`resume` 使用库内已保存的请求；若调用方持有完整原请求，也可通过 `write --request` 原样接续，让公共写入接口在事务内再次校验内容绑定。不要只比较反馈正文，结果字段、上下文及其他字段同样属于原请求。
@@ -336,6 +352,12 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m compileall -q src tests examples
 ```
 
-验证 wheel 时，在独立环境安装上述两个 wheel，从仓外用 `python -I -m unittest discover -s /absolute/path/to/this-repo/tests -v` 运行同一组测试，并运行合成示例；这样可核对安装包的实际调用路径。测试只使用临时数据，强制退出钩子只存在于测试脚本。
+验证安装包时，在 K 仓外的空目录执行以下命令。将 `K_PYTHON` 指向装有两个 wheel 的独立环境，替换测试目录路径。部分测试会另起 Python 进程，父进程的 `-I` 不会自动传给它们，因此要为整组测试移除继承的源码路径。
+
+```sh
+env -u PYTHONHOME -u PYTHONPATH "$K_PYTHON" -I -B -m unittest discover -s /absolute/path/to/this-repo/tests -v
+```
+
+再用同一解释器运行上面的两个合成示例。测试只使用临时数据，强制退出钩子只存在于测试脚本。
 
 本版本不提供 P 自动接入、多租户鉴权或恢复副本自动启用。旧副本即使引用齐全，仍须核对恢复点和后续决定。[实施计划](IMPLEMENTATION_PLAN.md)记录了已验证的同机原路径切换和恢复后的实际使用，以及仍待验证的跨机切换。

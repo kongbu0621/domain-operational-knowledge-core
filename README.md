@@ -129,7 +129,7 @@ flowchart TD
 
 ## 当前入口
 
-以下命令均以 `operational-knowledge --store DIR` 开始；字段和错误语义见[公共接口](docs/INTERFACE.md)。
+以下子命令均接在 `operational-knowledge --store DIR` 后。为避免 `PYTHONPATH` 引入其他版本，可按[安装与核对](docs/USAGE.md#安装)使用所选解释器的 `-I -B -m domain_operational_knowledge_core` 入口。字段和错误语义见[公共接口](docs/INTERFACE.md)。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -155,7 +155,7 @@ flowchart TD
 从源码构建并安装 K 和 Ledger wheel，步骤见[安装与使用](docs/USAGE.md)；尚未发布 PyPI 包。安装后，使用一个不存在的私有目录运行[合成示例](examples/material_to_knowledge.py)：
 
 ```sh
-.venv/bin/python examples/material_to_knowledge.py /absolute/private/new-knowledge-example
+.venv/bin/python -I -B examples/material_to_knowledge.py /absolute/private/new-knowledge-example
 ```
 
 它完成材料保存、待审隔离、明确审查、重开知识库和准确材料读回。另有[完整生命周期示例](examples/knowledge_lifecycle.py)，展示准确版本使用、效果回流、审查修订和退休。示例及验证数据均为合成数据，不代表真实生产效果或 Ledger A3 已完成。
