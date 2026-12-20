@@ -48,7 +48,7 @@
 
 本图包括 **7 个 Public 组件 + 2 个 Private 应用／内容仓库**。经仓库所有者确认，按实际协作列出 knowledge-intake-workbench 和 engineering-experience 的名称与职责；链接访问仍受各仓可见性控制。公共组件可由其他宿主独立复用，不依赖这两个私有仓库。图一还保留设计、工程支撑与业务消费者的上下文，不把这些角色加入本图的核心协作清单。
 
-实线表示已有接口或机制；虚线按标注表示计划接入或按需组合。职责包含目标设计，不代表所有功能已实现、宿主已接入或部署完成。箭头表示调用或委托方向，结果通过相应接口返回；它们不全部表示代码依赖。
+实线表示已有接口或机制；虚线按标注表示计划接入或按需组合。职责包含目标设计，不代表所有功能已实现、宿主已接入或部署完成。箭头表示调用或委托方向，结果通过相应接口返回。代码依赖以包声明为准。图中 Ledger 的“读写回执”沿用旧标注。[成功写入记录和当次读取结果](DATABASE_MAP.md#d2)有不同用途。
 
 [![知识库相关仓库协作：7 个 Public 组件与 2 个 Private 仓库](diagrams/knowledge-repositories.svg)](https://github.com/kongbu0621/domain-operational-knowledge-core/raw/012461e7fd2c328171d0d9ed5f8338fca6f4de93/docs/diagrams/knowledge-repositories.png)
 
@@ -64,7 +64,7 @@
 | Public | [control-production-plane（P）](https://github.com/kongbu0621/control-production-plane) | 生产目标、任务尝试、执行协调、验收和接续；已有 K、Local Hand、Ledger 适配，不据此推断工作台生产链已接通 |
 | Public | [infra-local-hand](https://github.com/kongbu0621/infra-local-hand) | 获准机器任务的执行、状态、结果与封存证据；可以经 P 或由应用按需直接委托 |
 | Public | [infra-model-runtime](https://github.com/kongbu0621/infra-model-runtime) | 模型服务配置、调用身份、协议、用量、预算、取消及恢复；不接管业务质量和发布决定 |
-| Public | [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger) | 准确内容、稳定身份、不可变版本、来源与读写回执；不决定知识是否生效 |
+| Public | [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger) | 保存材料原件、稳定身份、不可变版本、来源和成功写入记录。`read_blob` 核验内容字节，K 决定知识是否生效 |
 
 在上述源码版本中，[Wiki 核心 0.1.0a4 的包声明](https://github.com/kongbu0621/llm-wiki-core/blob/85a37fffd544c5866f398d6bf85d16cea19b84f5/pyproject.toml#L6-L9)直接指定 `knowledge-semantics==0.1.0a1`。完整语义查询、内容存储与模型调用通过宿主端口组合，不将整套基础设施变成核心库的强制依赖。图中各项组合的实际接入和验收结果由各使用方分别核对。
 

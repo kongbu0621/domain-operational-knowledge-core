@@ -40,13 +40,15 @@
 
 ### D2：Ledger 内容 SQLite
 
-Ledger 管理稳定内容身份、不可变版本、来源引用和操作回执。其他组件使用 Ledger 接口、宿主内容端口或准确版本引用。图中一个 D2 不表示所有应用和机器都访问同一个数据库文件。
+Ledger 管理稳定内容身份、不可变版本、来源引用和成功写入记录。各宿主可绑定不同的 Ledger 实例。
+
+**怎样确认原件现在可读？** Ledger 的 [`get_operation`](https://github.com/kongbu0621/infra-artifact-ledger/blob/80df88249b065a72c729469272e45766f20630e9/docs/INTERFACE_PROFILE.md#L170) 能核对原写入及结果引用。要检查材料，调用 K 的 `read_material(material_id)`。K 按绑定的成果和版本核对来源、条目和内容描述，再通过 Ledger 的 `read_blob` 核验实际字节。读取结果只反映当次检查，不产生新的写入回执。
 
 对应图中 **8 条连线**：
 
 | 相关仓库（类型） | 与这组存储的关系 | 管理、保存或使用什么 | 访问方式与边界 |
 | --- | --- | --- | --- |
-| [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger)<br/>Public | **管理：内容身份、版本、字节与回执** | 在内容库保存元数据、准确字节、来源引用与读写回执，提供 create/append/read 等内容操作。 | 当前公共 SQLite 实现用 payloads BLOB 保存内容。保存成功确认内容事实，不决定稿件发布或知识生效。 |
+| [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger)<br/>Public | **管理内容和写入记录** | 为 `create_artifact`、`append_version` 和 `import_bundle` 的成功写入保存幂等记录。 | 当前公共 SQLite 实现用 payloads BLOB 保存内容。保存成功确认内容事实，不决定稿件发布或知识生效。 |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **接口读写材料、模型内容与发布文档** | 保存导入材料、模型调用的输入、发送内容和响应。发布到 Ledger 时写入含指定修订和审阅记录的文档。 | 保存研究草稿、人工修订或更新提案只更新 D1，不为每次编辑新建 D2 版本。 |
 | [infra-model-runtime](https://github.com/kongbu0621/infra-model-runtime)<br/>Public | **端口读写：准确请求与返回内容** | 经宿主内容端口固定和核对实际请求及响应，使恢复仍使用原内容版本。 | 不直接操作 Ledger 内部表；调用状态与预算仍属于 D1，不在 D2 再建竞争调用账本。 |
 | [llm-wiki-core](https://github.com/kongbu0621/llm-wiki-core)<br/>Public | **经宿主读取依据** | 宿主向 Wiki 核心提供获准的材料和模型结果，取得带引用的候选。 | Wiki 核心不直接连接 D2。原始模型响应和组装后的候选正文应分别核对。 |
@@ -79,8 +81,10 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 | 相关仓库（类型） | 与这组存储的关系 | 管理、保存或使用什么 | 访问方式与边界 |
 | --- | --- | --- | --- |
 | [domain-operational-knowledge-core](https://github.com/kongbu0621/domain-operational-knowledge-core)<br/>Public | **管理：审查、有效性、使用与退役** | 保存材料与 Ledger 版本的绑定、候选、审查决定、版本及其替代关系、使用、反馈和退役记录。 | 稿件发布不触发 K 准入。已被替代或退役的版本仍可追溯，原使用的后续反馈仍归原版本。 |
-| [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **经 K：查询资格、采用与反馈** | 按生产任务查询知识，核对指定版本，登记采用并反馈结果；P 保存 K 返回的回执引用。 | 已有接口适配不等于新工作台流程已接通；P 不直接修改 knowledge.sqlite。 |
+| [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **经 K：查询资格、采用与反馈** | P 通过 K 登记采用和提交反馈，在 D5 保留原请求和 K 返回的完整成功回执。 | 对已选知识的任务，P 在执行器预检后[重新检查](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L67-L77)原使用、指定版本及其材料，再决定能否提交。 |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **计划经 K：递交候选、读取资格** | 业务确需正式知识时，通过 K 接口递交候选或使用已获准版本，并记录业务关联。 | 按需接入；普通阅读、编辑或草稿保存不以 K 为前置，工作台不能自行把 K 状态改成有效。 |
+
+**回执和材料状态可以不同。** 例如，版本引用两份材料，其中一份来自审查者。若这份材料缺失，K 查询原使用回执时仍可返回 `observation.record_status=AVAILABLE`，对应材料却是 `UNAVAILABLE`。临时读取故障也可能让材料状态变为 `UNKNOWN`。两种情况下，依赖该材料的新使用都无法登记。重放原登记请求返回原回执和本次观察，不增加使用次数。若材料记录仍在但原件不可读，审查者可明确拒绝候选，不能据此接受候选。
 
 **修订时哪些依据会保留？** [审查接口](INTERFACE.md)将本次候选和审查列出的材料 ID 合并去重，最多 8 个。例如候选列出 7 个，审查列出 2 个，其中 1 个与候选重复，合计 8 个。若两组没有交集，合计 9 个，审查返回 `LIMIT`，候选仍待审。新版本只关联本次合并的材料，沿用的旧依据须明确列出。旧版的依据可从旧版记录追溯。
 

@@ -13,7 +13,9 @@
 
 本知识库由 **7 个 Public 组件仓库 + 2 个 Private 应用／内容仓库**协作。下图与职责表列出这 9 个仓库；私有仓库链接需要相应访问权限，公共组件可由其他宿主独立复用。
 
-实线表示已有接口或机制；虚线按文字标明计划接入或按需组合。箭头表示调用或委托，结果通过对应接口返回。图中包含目标职责，已有组件接口不代表工作台已经完成全部接入或部署。图中阶段保留制图时点，Wiki 和语义组件的[源码候选及适用范围](docs/ARCHITECTURE_MAPS.md)见正文。
+实线表示已有接口或机制；虚线按文字标明计划接入或按需组合。箭头表示调用或委托，结果通过对应接口返回。图中保留制图时点的目标职责和进度，实际接入与部署须另行核对。Wiki 和语义组件的[源码候选及适用范围](docs/ARCHITECTURE_MAPS.md)见正文。
+
+图中 Ledger 的“读写回执”里，“读”指当次读取结果。只有成功写入会留下幂等记录。
 
 [![知识库相关仓库协作关系图：7 个 Public 组件与 2 个 Private 仓库](docs/diagrams/knowledge-repositories.svg)](https://github.com/kongbu0621/domain-operational-knowledge-core/raw/012461e7fd2c328171d0d9ed5f8338fca6f4de93/docs/diagrams/knowledge-repositories.png)
 
@@ -33,7 +35,7 @@
 | Public | [control-production-plane（P）](https://github.com/kongbu0621/control-production-plane) | 生产目标、任务尝试、执行协调、验收和接续；已有 K、Local Hand、Ledger 适配，不据此推断工作台生产链已接通 |
 | Public | [infra-local-hand](https://github.com/kongbu0621/infra-local-hand) | 获准机器任务的执行、状态、结果与封存证据；可以经 P 或由应用按需直接委托 |
 | Public | [infra-model-runtime](https://github.com/kongbu0621/infra-model-runtime) | 模型服务配置、调用身份、协议、用量、预算、取消及恢复；不接管业务质量和发布决定 |
-| Public | [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger) | 准确内容、稳定身份、不可变版本、来源与读写回执；不决定知识是否生效 |
+| Public | [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger) | 保存材料原件、稳定身份、不可变版本、来源和成功写入记录。`read_blob` 核验内容字节，K 决定知识是否生效 |
 
 经验库保存经验正文，Wiki 核心生成整理候选，K 管理正式运行知识生命周期，三者各有职责。具体业务语义由业务层定义，语义组件提供通用机制；P 与 Local Hand 按需使用，普通阅读与编辑不必经过它们。9 个仓库不意味着 9 个数据库：各组件通过明确接口操作所属记录，并引用准确内容版本。
 <!-- knowledge-collaboration:end -->
@@ -71,6 +73,8 @@ K 已接通 Ledger 公共库的有界材料读写；P 已通过 K 公共库接�
 Wiki 核心直接使用语义组件的轻量接口。K 在[包声明](pyproject.toml)中只依赖 Ledger，应用负责材料权限、术语含义和稿件采用。将 Wiki 候选转交 K 的适配仍需单独实现和验收。
 
 **带引文的稿件怎样成为可用知识？** 引文能定位到原文，仍须核对它是否支持结论和适用条件。调用方先通过 K 发布或登记材料，再用 `propose` 提交候选。审查者核对候选及其依据，提交 `review` 时须提供 `candidate_id` 和 `candidate_sha256`。只有 `ACCEPT` 成功才创建有效版本。`query` 命中不登记使用。新任务通过 `start_use` 指定 `version_id`，K 会重新检查有效性、任务条件和材料可读性。
+
+**已有使用回执，任务就能执行吗？** 仅凭回执无法判断。用 K 的 [`get_operation`](docs/INTERFACE.md#提交恢复与当前观察) 核对原请求。`receipt` 证明当时登记成功，`observation` 描述本次观察。即使使用记录可读、版本仍为 `ACTIVE`，材料也可能暂时无法核实。选用该知识的 P 任务会在提交前[重新核对原使用、版本和材料](docs/DATABASE_MAP.md#d4)。执行权限仍由调用方另行检查。
 
 **出现反例后怎么办？** 用 `propose_revision` 指定当前版本，并引用至少一个该版本未引用的材料 ID。同一份材料换个 ID 并不能提供独立佐证。修订获准后，旧版本保留供查阅，不能再登记新使用。已登记的任务可用原 `usage_id` 提交 `complete_use`，反馈仍归原版本。详见[使用、反馈和版本变更](docs/INTERFACE.md#使用反馈和版本变更)。
 
@@ -136,7 +140,7 @@ flowchart TD
 | `pending`、`resume` | 检查原材料/反馈发布请求并在中断后接续 |
 | `upgrade` | 显式升级旧知识库格式，保留旧记录与待决请求 |
 
-**材料、审查、使用、反馈和版本生命周期已经可运行。** 未审/被拒候选不进入有效知识查询；原件损坏时保留历史决定，拒绝依赖该内容的新准入或查询，不把旧成功回执当作现在可用。
+**材料、审查、使用、反馈和版本生命周期已经可运行。** 待审或被拒候选不进入有效知识查询。若本页匹配版本的必要材料无法核实，`query` 报错，调用方应保留失败原因，不能按“没有匹配”处理。
 
 ## 开始使用
 
