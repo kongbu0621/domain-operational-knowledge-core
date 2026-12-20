@@ -143,7 +143,7 @@ K_CONTEXT=/absolute/private/task-context.json
 
 以下步骤适用于首次安装、且尚无选定环境的情况。已有可用环境时，沿用该机器和运行角色的实际路径，先按[连接已有实例](#连接已有实例)核对；`.venv` 只是下面的新安装示例。
 
-准备本仓和 `infra-artifact-ledger` 的源码。Ledger `0.2.0a1` 的[两个已核对提交](INTERFACE.md#准确材料引用与-ledger-绑定)包含不同的运行代码。先确认选定的提交，再用空的构建输出目录，避免混用同名 wheel。以下示例在 K 仓执行，请替换 Ledger 路径。
+准备本仓和 `infra-artifact-ledger` 的源码。Ledger `0.2.0a1` 的[两个已核对提交](INTERFACE.md#准确材料引用与-ledger-绑定)包含不同的运行代码。先确认选定的提交，使用空的 `dist` 和尚不存在的虚拟环境目录。对已有的 `.venv` 重跑 `venv` 会保留已安装的包。即使换了 wheel，pip 也可能沿用满足版本要求的旧代码，且 `pip check` 仍通过。已有环境请保留，另选新路径并相应替换下文的 `.venv`。以下示例在 K 仓执行，请替换 Ledger 路径。
 
 ```sh
 python3.12 -m venv .venv
@@ -151,6 +151,34 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip wheel --no-build-isolation --no-deps /absolute/path/to/infra-artifact-ledger -w dist
 .venv/bin/python -m pip wheel --no-build-isolation --no-deps . -w dist
 .venv/bin/python -m pip install --no-index --find-links dist domain-operational-knowledge-core==0.1.0a3
+```
+
+安装后可在 K 仓核对两个包的 Python 源文件。下面的检查要求 `dist` 中每个包各有一个 wheel，比较文件清单和字节。若不一致，先核对环境和构建来源，暂停连接实际知识库。
+
+```sh
+.venv/bin/python -I -B - <<'PY'
+from importlib.util import find_spec
+from pathlib import Path
+from zipfile import ZipFile
+
+for name in ("domain_operational_knowledge_core", "infra_artifact_ledger"):
+    wheels = list(Path("dist").glob(f"{name}-*.whl"))
+    if len(wheels) != 1:
+        raise SystemExit(f"dist 中应有一个 {name} wheel，实际有 {len(wheels)} 个")
+    wheel = wheels[0]
+    spec = find_spec(name)
+    if spec is None or not spec.origin:
+        raise SystemExit(f"当前解释器找不到 {name} 的源文件")
+    folder = Path(spec.origin).parent
+    with ZipFile(wheel) as package:
+        expected = {p: package.read(p) for p in package.namelist()
+                    if p.startswith(name + "/") and p.endswith(".py")}
+    actual = {p.relative_to(folder.parent).as_posix(): p.read_bytes()
+              for p in folder.rglob("*.py")}
+    if not expected or expected != actual:
+        raise SystemExit(f"{name} 与 {wheel} 的 Python 源文件不一致")
+    print(name, "OK")
+PY
 ```
 
 下文的 `operational-knowledge` 指所选环境安装的命令。按上例安装且未激活虚拟环境时，从 K 仓使用 `.venv/bin/operational-knowledge`。
@@ -276,6 +304,8 @@ operational-knowledge --store /absolute/private/knowledge resume --scope example
 resume 使用原持久输入核对和接续，不需重新提供文本。propose/propose_revision/review/register_material/start_use/retire 均为单次 K 事务，丢响应后用原请求查询或原样重试。不要换请求 ID、改内容或重跑生产任务来猜测旧写入结果。身份冲突保留原件，核对所选库和原请求。
 
 **材料 ID 已被占用时，接续哪笔请求？** 例如，`publish_material` 已保存待决请求，此时用同一材料 ID 调用 `register_material`，可能得到 `code=PENDING` 和 `commit_state=not_committed`。待决的是原发布请求。本次登记没有提交，也不能用 `resume --operation register_material` 接续。先按原发布的作用域、操作和请求 ID 核对 `pending`。原发布成功后，再用同一材料 ID 改做登记会返回 `CONFLICT`。
+
+**调用前检查重复选项。** 调用器拼接命令时，应拒绝重复的 `--request`、`--scope`、`--operation`、`--request-id` 等单值选项。当前 CLI 对重复的有效值取最后一个。例如，同一作用域下有两笔待决材料发布请求，`resume --scope example:operator --operation publish_material --request-id req:one --request-id req:two` 会接续第二笔，第一笔仍待决。收到成功回执后仍要核对原请求身份。
 
 **接续反馈时显式指定操作。** `pending` 和 `resume` 省略 `--operation` 时均使用 `publish_material`。同一作用域下，材料发布和反馈可以使用相同的请求 ID。此时省略操作名可能取回材料发布的成功回执，反馈仍待决。初始反馈用 `--operation complete_use`，更正用 `--operation correct_feedback`。
 

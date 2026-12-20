@@ -11,9 +11,9 @@
 | `initialize(path, *, ledger_path, anchor_artifact_id)` | `init --ledger-db PATH --anchor-artifact ID` | 创建不存在的私有知识目录，绑定一个已有 Ledger；目标已存在则拒绝 |
 | `open_store(path)` | 其他命令自动打开既有目录 | 检查知识库身份与格式，文件缺失不自动重建 |
 | `store.execute(request_utf8)` | `write --request FILE` | 接收严格 UTF-8 JSON bytes；九种写操作见下表 |
-| `store.get(kind, id)` | `get --kind KIND --id ID` | 历史对象与当前材料观察；kind 为 material、candidate、review、version、usage、feedback、retirement |
+| `store.get(kind, identity)` | `get --kind KIND --id ID` | 历史对象与当前材料观察；kind 为 material、candidate、review、version、usage、feedback、retirement |
 | `store.query(kind, context, *, after="", limit=10)` | `query --kind KIND --context FILE [--after ID] [--limit N]` | 当前有效且条件匹配的知识；实际核对所需材料字节 |
-| `store.read_material(id)` | `read-material --id ID` | 校验准确材料版本并返回完整有界字节，JSON 中用 Base64 表示 |
+| `store.read_material(identity)` | `read-material --id ID` | 校验准确材料版本并返回完整有界字节，JSON 中用 Base64 表示 |
 | `store.get_operation(scope, operation, request_id)` | `operation --scope S --operation OP --request-id ID` | 原成功回执及本次状态/材料观察 |
 | `store.pending(scope, request_id, *, operation="publish_material")` | `pending --scope S --request-id ID [--operation OP]` | 原材料/反馈发布待决输入与最近十条失败，或其已提交回执 |
 | `store.resume(scope, request_id, *, operation="publish_material")` | `resume --scope S --request-id ID [--operation OP]` | 接续原发布请求；成功过则返回原回执 |
@@ -217,7 +217,7 @@ observation 与历史 receipt 分开，包含本次读取时间、对象当前�
 
 **查询响应超限时如何处理？** 保持 `kind`、`context` 和本次 `after` 不变，调小 `limit` 重试。只用成功页的 `next_after` 继续翻页。单个版本会附带多份材料记录，`limit=1` 仍可能返回 `LIMIT`。此时没有新的游标，不能把这一页当作空结果或跳过它。
 
-若已从 `ACCEPT` 审查回执取得 `receipt.result.version_id`，可用 `store.get("version", version_id)` 读回该版本，再按 `record.material_ids` 逐份调用 `store.read_material(id)`。这样只能核对已知版本，不能证明查询完整或该版本当前可用。用新的 `usage_id` 登记使用时，`start_use` 会重新检查状态、适用条件和材料。重放原请求，或仅更换请求 ID 复用同一次登记，都不能授权新的使用。
+若已从 `ACCEPT` 审查回执取得 `receipt.result.version_id`，可用 `store.get("version", version_id)` 读回该版本，再按 `record.material_ids` 逐份调用 `store.read_material(identity=material_id)`。这样只能核对已知版本，不能证明查询完整或该版本当前可用。用新的 `usage_id` 登记使用时，`start_use` 会重新检查状态、适用条件和材料。重放原请求，或仅更换请求 ID 复用同一次登记，都不能授权新的使用。
 
 SQLite 主库最多 256 MiB。空间或锁问题不允许自动另建空库。目录 0700、文件 0600，要求当前用户拥有。活跃数据库只用于可靠本地文件系统。
 
@@ -231,6 +231,8 @@ KnowledgeError 提供 code、message、commit_state、details；CLI 错误为同
 | `committed` | 业务提交、初始化或升级操作已确认，后续输出或观察仍可能失败 |
 | `not_applicable` | 只读观察，不表示有写入被撤销 |
 
+只读命令也要区分参数解析和实际读取。例如，`get --kind version` 缺少 `--id`，解析失败时返回 `not_committed`。在有效库上补入 `--id '?'` 后，读取接口拒绝非法 ID，返回 `not_applicable`。两者都是 `INVALID_INPUT`，退出码均为 2，均未改写库。
+
 CLI 成功退出 0。结构化错误按 K 顶层 `code` 判定退出码。`NOT_FOUND` 为 3，`CONFLICT` 或 `IDENTITY_CONFLICT` 为 4，`BUSY` 为 6，其余领域错误为 2。例如 `MATERIAL_UNAVAILABLE` 即使带有 Ledger 的 `NOT_FOUND` 也退出 2。
 
 CLI 直接打开请求或上下文文件失败，或写入标准输出失败时退出 1。成功或错误响应的写入、刷新失败均按 I/O 失败处理；已处理的 stdout 失败不会在解释器退出时再次刷新并覆盖退出码。进程被杀或输出管道失效可能没有完整 JSON；不能单凭退出码认定未提交，按原请求核对。
@@ -241,4 +243,6 @@ CLI 直接打开请求或上下文文件失败，或写入标准输出失败时�
 
 CLI 传递以连字符开头的作用域或知识类型时，使用 `--scope="$scope"` 或 `--kind="$kind"`，将选项和值作为一个参数传入。分开传入时，值可能被解析为选项。保留原始字符串，避免改动请求身份或查询条件。
 
-原有短作用域记录无需迁移或重发。长作用域写入后必须使用本版或兼容后续版本读取和恢复，旧版本的 128-byte 校验器不支持这类新记录。配套 P `0.1.0a6` 的请求作用域仍保留 ASCII 命名规则。
+原有短作用域记录无需迁移或重发。长作用域写入后必须使用本版或兼容后续版本读取和恢复，旧版本的 128-byte 校验器不支持这类新记录。
+
+配套 P `0.1.0a6` 的适配器配置有两个作用域。`anchor.scope` 用于查询 K 的原回执，须原样保留，可含中文。顶层 `scope` 用于发起采用等新请求，只接受 1–256 个 ASCII 字符，首字符须为字母或数字，后续还可用 `_ . : / -` 五种符号。不要用新请求的作用域改写锚点。
