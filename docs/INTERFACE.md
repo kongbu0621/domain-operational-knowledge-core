@@ -145,7 +145,9 @@ correct_feedback 同理。未提供 operation 时保持旧默认 publish_materia
 
 初始化时指定已有 Ledger 的数据库路径和一个已知 Artifact ID 作为逻辑锚点。K 保存其完整不可变 Artifact metadata，并在材料操作时通过公共接口重新核对；路径相同不代表绑定相同。锚点可以是调用方已确认的现有 Artifact，也可以由调用方通过 Ledger 公共入口建立；[合成示例](../examples/material_to_knowledge.py)展示后者。
 
-这个绑定识别所选逻辑数据域，不是物理实例互斥、认证或防快照回滚机制。复制同一 Ledger 会保留相同锚点；本版不提供恢复副本启用或多副本写入协调。知识目录和 Ledger 路径均是本机私有配置。
+K 初始化时将 Ledger 路径解析为绝对路径并保存。把 K 和 Ledger 一起复制到新目录后，K 副本仍访问原路径，不会自动改用旁边的同名 Ledger。原路径不可用时，旁边的副本不能补足这次读取。知识目录和 Ledger 路径均是本机私有配置。
+
+复制同一 Ledger 会保留相同锚点。锚点只能识别逻辑材料域，无法区分这些副本，也不提供认证、写入互斥或快照回滚保护。本版不提供恢复副本启用或多副本写入协调。
 
 reference 恰含 artifact_id、version_id、entries。entries 与实际根内容完整对应，顺序保持一致；不接受仅声明部分成员的完整性结论：
 
@@ -184,6 +186,8 @@ resume 核对原 Ledger 操作的幂等身份、指纹及结果；尚未找到�
 pending 提供原请求及最近失败诊断；诊断 JSON 损坏或报告超限可能使这次报告读取失败。resume 独立读取并核对原持久意图或成功回执，不依赖诊断报告的解码和输出大小。诊断错误不删除原件，也不阻止已验证原请求按原 Ledger 身份接续；请求或回执自身的矛盾仍拒绝。
 
 写成功返回 status=COMMITTED、commit_state=committed、replayed、receipt、observation。receipt 是不可变的原提交记录，含 store_id、scope、operation、request_id、fingerprint、recorded_at、result。result 按操作包含 material_id、candidate_id/candidate_sha256、review_id/version_id、usage_id、feedback_id/material_id 或 retirement_id，以及 reused。REJECT 的 version_id 为 null。
+
+`fingerprint` 是请求的摘要。若在审查前复制 K，两个副本各自接受同一审查请求，`store_id`、`scope`、`operation`、`request_id` 和 `fingerprint` 可以全部相同，生成的 `review_id` 和 `version_id` 却不同。核对已有提交时，要和可信原回执逐字段比较整个 `receipt`，包括 `recorded_at` 和 `result`。`replayed` 和 `observation` 属于本次调用，不参与原回执比对。
 
 replayed 表示同请求重放；reused 表示首次处理该请求时复用既有逻辑对象。更换请求 ID 不会重复创建同一材料、提案或等价审查。同材料尚在另一原请求中发布时返回 PENDING，调用方接续原请求。已决候选再次审查只允许完全相同的决定、主体、理由与依据；矛盾决定冲突。
 

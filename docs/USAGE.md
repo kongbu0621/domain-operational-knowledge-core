@@ -21,7 +21,7 @@ K_STORE=/absolute/private/existing-knowledge
 K_CONTEXT=/absolute/private/task-context.json
 ```
 
-确认所选环境已安装兼容的 K/Ledger，运行用户有权访问该实例。可以用配置中保留的原 `scope`、`operation` 和 `request_id` 调用 `operation`，将返回回执的 `store_id` 与 `fingerprint` 同可信原记录比较；路径或一次成功响应不能单独证明实例选择正确。恢复副本还须按既有接续记录确认已选为当前实例，普通查询不会替用户完成切换。
+确认所选环境已安装兼容的 K/Ledger，运行用户有权访问该实例。用配置中保留的原 `scope`、`operation` 和 `request_id` 调用 `operation`，按[中断后接续](#中断后接续)核对回执。恢复副本可能保留相同的 `store_id` 和相同的历史回执。还须[核对恢复点和后续决定](DATABASE_MAP.md#d4)，按切换记录确认当前实例。普通查询不会替用户完成切换。
 
 已有实例无需运行 `init`、重新建库或重新建立材料锚点。位置尚未确定时，记录“未配置/未定位”；不要把一个新空目录当成原知识库。首次安装见[安装](#安装)，首次建库见[使用现有 Ledger](#使用现有-ledger)。
 
@@ -229,14 +229,21 @@ operational-knowledge --store /absolute/private/knowledge operation \
   --scope example:operator --operation publish_material --request-id request:material-001
 ```
 
-材料发布未完成或结果不明时：
+材料发布未完成或结果不明时，先查待决记录。
 
 ```sh
 operational-knowledge --store /absolute/private/knowledge pending --scope example:operator --operation publish_material --request-id request:material-001
+```
+
+**仅核对历史时，查到这里就停。** `resume` 会尝试写入。在 K 副本上接续待决发布，可能向[原绝对路径的 Ledger](INTERFACE.md#准确材料引用与-ledger-绑定)补写材料，成功回执却只记在发起接续的 K 副本中。不要用 `resume` 探测副本。
+
+按下文核对原请求，确认当前 K 实例及其绑定的 Ledger 路径实际指向。确需接续时再运行下列命令。
+
+```sh
 operational-knowledge --store /absolute/private/knowledge resume --scope example:operator --operation publish_material --request-id request:material-001
 ```
 
-恢复前先确认所选实例，并将回执的 `fingerprint` 或待决项的完整 `request` 与本地保留的原请求核对；同一个请求 ID 不保证两份输入内容相同。`resume` 使用库内已保存的请求；若调用方持有完整原请求，也可通过 `write --request` 原样接续，让公共写入接口在事务内再次校验内容绑定。不要只比较反馈正文，结果字段、上下文及其他字段同样属于原请求。
+同一个请求 ID 不保证两份输入内容相同。`resume` 使用库内已保存的请求；若调用方持有完整原请求，也可通过 `write --request` 原样接续，让公共写入接口在事务内再次校验内容绑定。不要只比较反馈正文，结果字段、上下文及其他字段同样属于原请求。
 
 `operation` 返回 NOT_FOUND 仅表示本次未查到已提交回执；材料发布或反馈还需检查对应 `pending`。本地 SSH 或调用进程超时、退出，不单独证明远端写入者已经停止；保留未知状态，核对原进程与原请求后再决定是否继续。不要将缺失回执解释为已经成功，也不要把它与知识查询的空匹配结果混用。
 
@@ -251,7 +258,8 @@ resume 使用原持久输入核对和接续，不需重新提供文本。propose
 核对 CLI 输出时，先区分待决请求和已提交回执。
 
 - `pending` 返回 `data.state=PENDING` 时，将 `data.request` 与完整原请求比对。此时还没有 K 的成功回执。
-- `operation` 成功或 `pending` 返回 `data.state=COMMITTED` 时，回执在 `data.receipt`。`write` 和 `resume` 成功时，回执在顶层 `receipt`。对照可信原记录核对回执中的 `store_id`、`scope`、`operation`、`request_id` 和 `fingerprint`。
+- `operation` 成功或 `pending` 返回 `data.state=COMMITTED` 时，回执在 `data.receipt`。`write` 和 `resume` 成功时，回执在顶层 `receipt`。若原响应丢失，对照可信配置和原请求核对 `store_id`、`scope`、`operation`、`request_id` 和 `fingerprint`，再检查返回的操作结果。
+- 若已有可信原回执，逐字段比对[完整回执](INTERFACE.md#提交恢复与当前观察)，包括 `recorded_at` 和 `result`。即使 `usage_id` 相同，`result.reused` 不同也意味着回执有差异。发现差异时，保留两份记录，暂停接续并核对实例和历史。
 
 如果 pending 只是读取失败诊断或生成报告失败，仍可使用原 scope/request_id 调用 resume；它会独立校验原意图及 Ledger 请求身份，不依赖诊断报告。原请求或成功回执绑定错误不会因此被绕过，已有失败记录保持原样。
 

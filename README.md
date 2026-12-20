@@ -125,7 +125,7 @@ flowchart TD
 
 **候选引用的反馈后来有了更正，审查时看哪份？** 保留候选引用的原件，再用 `get("usage", usage_id)` 的 `record.latest_feedback_id` 找到[最新已提交的反馈及原件](docs/DATABASE_MAP.md#d4)。K 不会自动替换待审候选中的材料。若要把这份更正作为新增依据，在 `review` 的 `evidence_material_ids` 中列出更正材料的 ID。若需改动候选正文或条件，应另提候选。
 
-恢复副本先作历史核对，不能只凭快照中的 `ACTIVE` 开放新使用；当前已有同机原路径的人工受控切换记录，但没有组合快照或自动启用产品接口。向量检索、多租户网络服务等仍是按需取舍，不作为现有核心的依赖。设计依据：[架构](docs/ARCHITECTURE.md) · [实施计划](docs/IMPLEMENTATION_PLAN.md)。
+恢复副本即使保留了完整回执、材料和 `ACTIVE` 状态，也可能遗漏后来的替代或退休。开放新使用前，先[核对恢复点和后续决定](docs/DATABASE_MAP.md#d4)。当前已有同机原路径的人工受控切换记录，但没有组合快照或自动启用产品接口。向量检索、多租户网络服务等仍是按需取舍，不作为现有核心的依赖。设计依据：[架构](docs/ARCHITECTURE.md) · [实施计划](docs/IMPLEMENTATION_PLAN.md)。
 
 ## 当前入口
 
