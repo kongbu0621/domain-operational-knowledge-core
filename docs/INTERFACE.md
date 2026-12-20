@@ -19,7 +19,7 @@
 | `store.resume(scope, request_id, *, operation="publish_material")` | `resume --scope S --request-id ID [--operation OP]` | 接续原发布请求；成功过则返回原回执 |
 | `store.upgrade()` | `upgrade` | 原库格式 1 显式升级为 2，已是 2 时不新增状态 |
 
-只读 CLI 成功为 `{"status":"OK","commit_state":"not_applicable","data":…}`。init/upgrade 成功使用同一形状，但 commit_state=committed，data 含 store_id；write/resume 直接返回提交 envelope。命令只输出一行 JSON；`--help` 提供普通帮助文本。CLI 路径输入必须是有界普通文件，不接受 FIFO 或符号链接作为请求文件。
+只读 CLI 成功为 `{"status":"OK","commit_state":"not_applicable","data":…}`。init/upgrade 成功使用同一形状，但 commit_state=committed，data 含 store_id；write/resume 直接返回提交 envelope。正常业务响应为一行 JSON。`--help` 提供普通帮助文本。输入文件无法打开或输出失败时可能没有 JSON，见[限额与错误](#限额与错误)。CLI 路径输入必须是有界普通文件，不接受 FIFO 或符号链接作为请求文件。
 
 初始化在创建目标前失败为 not_committed；创建过程中结果未能完整确认时为 unknown，保留目录供核对；完成持久化后的重开检查失败仍为 committed，并在错误 details 中保留 store_id。失败后核对原目标，不能覆盖已存在的目录。只读命令的输出包装超限仍为 not_applicable。
 
@@ -167,7 +167,7 @@ reference 恰含 artifact_id、version_id、entries。entries 与实际根内容
 
 读取先确认 Version 属于 Artifact，再核对 Root、Manifest、Blob descriptor 和实际字节。task_ref 必须出现在该 Version 的 external_source_refs 中；publish_material 会按原输入设置该来源。此处只校对显式来源一致，不声称 metadata 能证明观察真实、替调用方解析日志或授予行动权限。
 
-本版兼容 Ledger `0.2.0a1` 的 `bounded-local-v0.1` 公共接口。实测源码为 `be50effeced6ba92d74f24bf5cb4478c9a65fc9d`，与原设计基线 `58b08fa9cb188c48feec45592a0f775c7178fd7a` 的差异仅为 README。运行代码仅导入 Ledger 根包，不读取其私有表。
+本版使用 Ledger `0.2.0a1` 的 `bounded-local-v0.1` 公共接口。较早验证的提交 `be50effeced6ba92d74f24bf5cb4478c9a65fc9d` 与原设计基线 `58b08fa9cb188c48feec45592a0f775c7178fd7a` 仅相差 README。后续提交 `80df88249b065a72c729469272e45766f20630e9` 保留相同包版本，但运行代码有变化。两个提交分别构建并通过 K 的合成测试，结论限于所测接口。K 仅导入 Ledger 根包，不读取其私有表。
 
 ## 提交、恢复与当前观察
 
@@ -189,7 +189,9 @@ replayed 表示同请求重放；reused 表示首次处理该请求时复用既�
 
 observation 与历史 receipt 分开，包含本次读取时间、对象当前状态和逐材料 VERIFIED / UNAVAILABLE / UNKNOWN。record_status=AVAILABLE 仅表示该次对象记录观察可返回，不证明每份材料现在可用，更不构成行动授权。当前对象/关联记录缺失或不一致时 record_status=UNAVAILABLE，临时读取故障等不能确定状态时为 UNKNOWN；此时 record 和 materials 均为 null，并附 error.code、message、details。
 
-已核对成功的 receipt 继续返回；观察失败不冒充原操作 NOT_FOUND，也不使原提交重新执行。回执本身与原事件不一致时仍报错，不能用“当前未知”掩盖。直接 get/read-material/query 遇到相关错误仍拒绝；新审查 ACCEPT 必须重新核对材料可读，REJECT 可以保存对现存但不可读材料的拒绝判断。
+已核对成功的 receipt 继续返回；观察失败不冒充原操作 NOT_FOUND，也不使原提交重新执行。回执本身与原事件不一致时仍报错，不能用“当前未知”掩盖。新审查 ACCEPT 必须重新核对材料可读，REJECT 可以保存对现存但不可读材料的拒绝判断。
+
+`get` 读取指定记录，记录本身缺失或绑定矛盾时会报错。记录可核对、原件无法核实时，`get` 可以成功并在 `materials` 中逐项报告 `UNAVAILABLE` 或 `UNKNOWN`。CLI 的字段位于 `data.materials`。同一原件缺失时，`read-material` 和需要它的查询页会失败。例如 Ledger 找不到已引用的 Blob，K 可返回 `MATERIAL_UNAVAILABLE`，其中 `details.ledger_code=NOT_FOUND`。
 
 query 按 kind 相等且 conditions 的每个键值均在 context 中精确匹配筛选 ACTIVE 版本；结果按 version_id 排序，limit 为 1–20，after 为上一页游标，末页 next_after=null。每页是一次独立观察；发生并发更新时不宣称跨页快照。返回知识文本、精确版本、内容摘要、审查/候选引用及已核对材料。匹配结果的必需材料不可用时明确失败，不静默漏掉该知识。查询不登记实际采用，usage_recorded=false。
 
@@ -213,10 +215,14 @@ KnowledgeError 提供 code、message、commit_state、details；CLI 错误为同
 | `committed` | 业务提交、初始化或升级操作已确认，后续输出或观察仍可能失败 |
 | `not_applicable` | 只读观察，不表示有写入被撤销 |
 
-CLI 成功退出 0，NOT_FOUND 为 3，CONFLICT/IDENTITY_CONFLICT 为 4，BUSY 为 6，其他领域错误为 2，文件/输出 I/O 失败为 1。成功或错误响应的写入、刷新失败均按 I/O 失败处理；已处理的 stdout 失败不会在解释器退出时再次刷新并覆盖退出码。进程被杀或输出管道失效可能没有完整 JSON；不能单凭退出码认定未提交，按原请求核对。
+CLI 成功退出 0。结构化错误按 K 顶层 `code` 判定退出码。`NOT_FOUND` 为 3，`CONFLICT` 或 `IDENTITY_CONFLICT` 为 4，`BUSY` 为 6，其余领域错误为 2。例如 `MATERIAL_UNAVAILABLE` 即使带有 Ledger 的 `NOT_FOUND` 也退出 2。
+
+CLI 直接打开请求或上下文文件失败，或写入标准输出失败时退出 1。成功或错误响应的写入、刷新失败均按 I/O 失败处理；已处理的 stdout 失败不会在解释器退出时再次刷新并覆盖退出码。进程被杀或输出管道失效可能没有完整 JSON；不能单凭退出码认定未提交，按原请求核对。
 
 ## 作用域兼容性（0.1.0a3）
 
 请求接收、持久记录校验、回执查询及 pending/resume 统一支持 256 UTF-8 bytes 的作用域，超限在写入前拒绝。仅扩大 scope；稳定 ID 仍为 3–128 个 ASCII 字符。原请求哈希和候选去重组合保持不变，完整作用域参与身份计算，不截断或规范化名称。
+
+CLI 传递以连字符开头的作用域或知识类型时，使用 `--scope="$scope"` 或 `--kind="$kind"`，将选项和值作为一个参数传入。分开传入时，值可能被解析为选项。保留原始字符串，避免改动请求身份或查询条件。
 
 原有短作用域记录无需迁移或重发。长作用域写入后必须使用本版或兼容后续版本读取和恢复，旧版本的 128-byte 校验器不支持这类新记录。配套 P `0.1.0a6` 的请求作用域仍保留 ASCII 命名规则。

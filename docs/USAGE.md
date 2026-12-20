@@ -61,7 +61,9 @@ K_CONTEXT=/absolute/private/task-context.json
   read-material --id material:returned-id
 ```
 
-`read-material` 返回经核对的 Base64 字节和准确材料引用。查询或读取成功证明本次可读，不等于已经采用，也不等于一次恢复或完整生产验收。
+`get` 退出 0 只说明本次取得了记录。检查 `data.record.state` 后，还要逐项检查 `data.materials[].status`。例如，旧材料库缺少某个原件时，知识版本可能仍是 `ACTIVE`，该项却是 `UNAVAILABLE`。遇到 `UNKNOWN` 也不能确认该材料可读。
+
+`read-material` 成功时，`data.reference` 给出准确引用，`data.entries[].data` 是核验后的原件字节按 Base64 编码的结果。本次可读不证明已登记使用、实际执行或通过生产验收。
 
 ### 登记采用与真实结果
 
@@ -93,7 +95,7 @@ K_CONTEXT=/absolute/private/task-context.json
   write --request /absolute/private/start-use.json
 ```
 
-K 会再次核对该版本仍为 ACTIVE、条件匹配且材料可读。回执只证明采用登记成功，不替代任务执行或行动授权。后续完成实际工作和核验后，使用同一 `usage_id` 提交 `complete_use`，其 `material.source_ref` 必须等于原 `consumer_ref`，`task_ref` 和 `context` 也必须与原使用一致。
+首次登记该使用时，K 核对版本仍为 `ACTIVE`、条件匹配且材料可读。原请求重放可返回历史回执。回执只证明当时登记成功，不授予行动权限。后续完成实际工作和核验后，使用同一 `usage_id` 提交 `complete_use`，其 `material.source_ref` 必须等于原 `consumer_ref`，`task_ref` 和 `context` 也必须与原使用一致。
 
 以下反馈仅示意字段，尚未代表任何真实工作完成。实际反馈应填写观察到的结果、检查、交付引用及知识的具体作用，不能照抄示例充当成功记录：
 
@@ -128,7 +130,7 @@ K 会再次核对该版本仍为 ACTIVE、条件匹配且材料可读。回执�
   get --kind usage --id usage:docs-001
 ```
 
-收到反馈回执后，可按其中的 `feedback_id`、`material_id` 读取记录和实际材料，核对它们仍关联原使用与准确知识版本。方案形成、采用、修改、检查、提交与发布应按实际顺序描述；登记前已确定的方案不能归因为后来采用的知识。一次成功也不证明知识提高了成功率。反馈成为运行材料，是否据此修订或准入知识仍须明确审查。
+收到反馈回执后，可按 `receipt.result.feedback_id` 和 `receipt.result.material_id` 读取记录和实际材料，核对它们仍关联原使用与准确知识版本。方案形成、采用、修改、检查、提交与发布应按实际顺序描述；登记前已确定的方案不能归因为后来采用的知识。一次成功也不证明知识提高了成功率。反馈成为运行材料，是否据此修订或准入知识仍须明确审查。
 
 响应丢失时先按原 `scope/operation/request_id` 查询回执或待决状态，再按[中断后接续](#中断后接续)处理。保留原请求，不换 ID 重做工作。上述流程可以由独立应用或本地 Agent 直接调用 K 公共接口完成，无需导入 P。
 
@@ -137,7 +139,7 @@ K 会再次核对该版本仍为 ACTIVE、条件匹配且材料可读。回执�
 
 以下步骤适用于首次安装、且尚无选定环境的情况。已有可用环境时，沿用该机器和运行角色的实际路径，先按[连接已有实例](#连接已有实例)核对；`.venv` 只是下面的新安装示例。
 
-准备本仓和 `infra-artifact-ledger` 的源码。Ledger 采用 `0.2.0a1`，已验证提交 `be50effeced6ba92d74f24bf5cb4478c9a65fc9d`；不要用相同版本号替代对来源的核对。在 K 仓执行，替换 Ledger 路径：
+准备本仓和 `infra-artifact-ledger` 的源码。Ledger `0.2.0a1` 的[两个已核对提交](INTERFACE.md#准确材料引用与-ledger-绑定)包含不同的运行代码。先确认选定的提交，再用空的构建输出目录，避免混用同名 wheel。以下示例在 K 仓执行，请替换 Ledger 路径。
 
 ```sh
 python3.12 -m venv .venv
@@ -146,6 +148,8 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip wheel --no-build-isolation --no-deps . -w dist
 .venv/bin/python -m pip install --no-index --find-links dist domain-operational-knowledge-core==0.1.0a3
 ```
+
+下文的 `operational-knowledge` 指所选环境安装的命令。按上例安装且未激活虚拟环境时，从 K 仓使用 `.venv/bin/operational-knowledge`。
 
 运行时只依赖 Ledger 和 Python 标准库；无需 P、Local Hand、模型账户或网络服务。构建工具与 wheel 可以预先准备，安装后的本地调用可离线进行。
 
@@ -228,8 +232,8 @@ operational-knowledge --store /absolute/private/knowledge operation \
 材料发布未完成或结果不明时：
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge pending --scope example:operator --request-id request:material-001
-operational-knowledge --store /absolute/private/knowledge resume --scope example:operator --request-id request:material-001
+operational-knowledge --store /absolute/private/knowledge pending --scope example:operator --operation publish_material --request-id request:material-001
+operational-knowledge --store /absolute/private/knowledge resume --scope example:operator --operation publish_material --request-id request:material-001
 ```
 
 恢复前先确认所选实例，并将回执的 `fingerprint` 或待决项的完整 `request` 与本地保留的原请求核对；同一个请求 ID 不保证两份输入内容相同。`resume` 使用库内已保存的请求；若调用方持有完整原请求，也可通过 `write --request` 原样接续，让公共写入接口在事务内再次校验内容绑定。不要只比较反馈正文，结果字段、上下文及其他字段同样属于原请求。
@@ -242,7 +246,12 @@ operational-knowledge --store /absolute/private/knowledge resume --scope example
 
 resume 使用原持久输入核对和接续，不需重新提供文本。propose/propose_revision/review/register_material/start_use/retire 均为单次 K 事务，丢响应后用原请求查询或原样重试。不要换请求 ID、改内容或重跑生产任务来猜测旧写入结果。身份冲突保留原件，核对所选库和原请求。
 
-反馈 complete_use/correct_feedback 也走原请求接续；pending/resume 加 `--operation complete_use` 或 `--operation correct_feedback`，不能使用默认的 publish_material 去查询另一操作。
+**接续反馈时显式指定操作。** `pending` 和 `resume` 省略 `--operation` 时均使用 `publish_material`。同一作用域下，材料发布和反馈可以使用相同的请求 ID。此时省略操作名可能取回材料发布的成功回执，反馈仍待决。初始反馈用 `--operation complete_use`，更正用 `--operation correct_feedback`。
+
+核对 CLI 输出时，先区分待决请求和已提交回执。
+
+- `pending` 返回 `data.state=PENDING` 时，将 `data.request` 与完整原请求比对。此时还没有 K 的成功回执。
+- `operation` 成功或 `pending` 返回 `data.state=COMMITTED` 时，回执在 `data.receipt`。`write` 和 `resume` 成功时，回执在顶层 `receipt`。对照可信原记录核对回执中的 `store_id`、`scope`、`operation`、`request_id` 和 `fingerprint`。
 
 如果 pending 只是读取失败诊断或生成报告失败，仍可使用原 scope/request_id 调用 resume；它会独立校验原意图及 Ledger 请求身份，不依赖诊断报告。原请求或成功回执绑定错误不会因此被绕过，已有失败记录保持原样。
 
