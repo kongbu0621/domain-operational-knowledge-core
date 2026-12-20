@@ -65,7 +65,7 @@ SQLite 内保存的身份副本同样按 256 KiB 的严格 JSON 解码，再与�
 
 请求幂等键为 `(scope, operation, request_id)`，指纹覆盖完整规范化请求。对象键排序、数组保留顺序、字符串不做 Unicode normalization；相同键换内容冲突。scope 是去重边界；它和 reviewer、source_ref 都不构成身份认证或授权。
 
-material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(scope, proposal_id)`。候选、审查和知识版本的对象 ID 由 K 创建后永久保留，不按文本相似度合并。
+material_id 在一个知识库内全局唯一；`propose` 和 `propose_revision` 共用候选去重键 `(scope, proposal_id)`。同一作用域下，把已用的普通提案 ID 用于修订会返回 `CONFLICT`，即使更换了请求 ID。候选、审查和知识版本的对象 ID 由 K 创建后永久保留，不按文本相似度合并。
 
 | operation | body 必需字段 | 结果 |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(sc
 | `start_use` | usage_id、consumer_ref、task_ref、version_id、context | 返回 usage_id。首次登记该使用时，在同一事务中检查准确版本仍 ACTIVE、适用条件匹配、所需材料可读 |
 | `complete_use` | usage_id、material | 返回 feedback_id/material_id；保存一次初始反馈及其运行材料 |
 | `correct_feedback` | usage_id、expected_feedback_id、material | 追加时 expected_feedback_id 必须指向该使用当前的反馈，返回新的 feedback_id/material_id |
-| `propose_revision` | propose 的全部字段，加 expected_version_id | 返回候选 ID/摘要；目标必须当前有效，kind 不变，材料须包含目标版本未引用过的材料 ID |
+| `propose_revision` | propose 的全部字段，加 expected_version_id | 首次创建修订候选时，目标须为 ACTIVE，kind 不变，材料须包含目标版本未引用过的材料 ID。返回候选 ID 和摘要 |
 | `retire` | expected_version_id、reviewer、reason、evidence_material_ids | 首次退休时核对指定版本仍有效且所列退休依据可读，返回 `retirement_id` |
 
 usage_id 是调用方指定的全库唯一稳定 ID。consumer_ref、task_ref、context 沿用材料相应字段的类型与限额。相同 usage_id 和完全相同的作用域/内容换请求 ID 只复用原使用；变更任务、版本或上下文冲突。查询命中不产生 usage，使用登记也不证明外部业务实际执行或授予行动权限。
@@ -112,7 +112,11 @@ complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始�
 
 没有原使用记录的结果不能用 complete_use 伪造先前采用；该操作返回 NOT_FOUND 且不写 Ledger。将结果通过 publish_material 保存，并在 gaps 明确填写例如 `MISSING_USAGE_RECORD: usage:missing; adoption was not registered`。它是带关联缺口的运行材料，可供审查，不计作已登记使用的完成反馈。
 
-`propose_revision` 只产生待审候选。`candidate_sha256` 同时绑定 `expected_version_id`。首次接受修订（`ACCEPT`）时，K 再次检查目标仍有效，在同一事务内将旧版本置为 `SUPERSEDED`，在原 `lineage_id` 下建立唯一的 `ACTIVE` 新版本，并保存审查、版本关系和回执。两个竞争修订至多一个生效。过期候选保留待审，接受时报告 `CONFLICT`，仍可显式拒绝（`REJECT`）。本版不跨类型或谱系合并，不自动重新激活退休版本。
+首次提交有效的 `propose_revision` 会创建待审候选。`candidate_sha256` 同时绑定 `expected_version_id`。首次接受修订（`ACCEPT`）时，K 再次检查目标仍有效，在同一事务内将旧版本置为 `SUPERSEDED`，在原 `lineage_id` 下建立唯一的 `ACTIVE` 新版本，并保存审查、版本关系和回执。两个竞争修订至多一个生效。本版不跨类型或谱系合并，不自动重新激活退休版本。
+
+**目标已被替代或退休时，为什么还会报材料错误？** 对待审修订执行 `ACCEPT` 时，K 先核对候选和审查列出的材料，再检查目标版本。若 Ledger 中缺少所需原件，可能先返回 `MATERIAL_UNAVAILABLE`。材料齐全且其余输入有效时，过期目标返回 `CONFLICT`。两种情况都不产生审查回执，候选仍待审。可另行明确拒绝（`REJECT`）。
+
+**再次收到候选 ID，是否重新进入待审？** 同一作用域内，保持操作和完整 `body` 不变，仅换请求 ID，可取得 `result.reused=true` 的新回执。即使修订目标已过期，原候选仍可复用。用 `get("candidate", candidate_id)` 核对当前状态，已接受或已拒绝的候选不会回到待审。
 
 修订候选的 `conditions` 完整替换旧条件，K 不会从旧版本或材料的 `context` 补齐字段。例如，原条件为 `{"platform":"linux","language":"python"}`，修订只写 `{"language":"python"}`，接受后其他平台的 Python 任务也能匹配。显式写 `{}` 时，同一 `kind` 下任何合法上下文都满足条件，包括空上下文。省略 `conditions` 则返回 `INVALID_INPUT`。
 
@@ -130,13 +134,21 @@ complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始�
 
 直接调用 K 时，`start_use`、`complete_use` 和 `correct_feedback` 可以分别使用不同的 `scope`。使用记录中的 `scope` 属于采用请求，反馈记录及其材料中的 `scope` 属于该次反馈请求。即使请求 ID 相同，拿采用的作用域查反馈也可能查不到，或查到另一笔使用的反馈。
 
-按[连接已有实例](USAGE.md#连接已有实例)设置 `K_PYTHON` 和 `K_STORE`。从保留的**该笔反馈原请求**中取出 `scope`、`operation`、`request_id`，分别赋给 `FEEDBACK_SCOPE`、`FEEDBACK_OPERATION`、`FEEDBACK_REQUEST_ID`。初始反馈用 `complete_use`，更正用 `correct_feedback`。省略操作名会查询或接续 `publish_material`。
+按[连接已有实例](USAGE.md#连接已有实例)设置 `K_PYTHON` 和 `K_STORE`。从保留的**该笔反馈原请求**中取出 `scope`、`operation`、`request_id`，分别赋给 `FEEDBACK_SCOPE`、`FEEDBACK_OPERATION`、`FEEDBACK_REQUEST_ID`。初始反馈用 `complete_use`，更正用 `correct_feedback`。省略操作名会查询或接续 `publish_material`。下面两条命令只接受这两种反馈操作，避免误用同名的材料发布请求。
 
 先只读查询。
 
 ```sh
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
-  pending --scope="${FEEDBACK_SCOPE:?}" --operation "${FEEDBACK_OPERATION:?}" --request-id "${FEEDBACK_REQUEST_ID:?}"
+case "${FEEDBACK_OPERATION:?}" in
+  complete_use|correct_feedback)
+    "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
+      pending --scope="${FEEDBACK_SCOPE:?}" --operation "$FEEDBACK_OPERATION" --request-id "${FEEDBACK_REQUEST_ID:?}"
+    ;;
+  *)
+    echo 'FEEDBACK_OPERATION 仅接受 complete_use 或 correct_feedback' >&2
+    false
+    ;;
+esac
 ```
 
 `data.state=COMMITTED` 时核对 `data.receipt`，无需接续。`PENDING` 时将 `data.request` 与完整原请求比对，包括 `body.usage_id`、材料和更正时的 `expected_feedback_id`。核对不符时停止。只查历史也到此为止。
@@ -144,8 +156,16 @@ complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始�
 确认当前实例和原请求后，确需继续写入时才执行下面的命令。`resume` 会使用库中保存的输入，成功回执在顶层 `receipt`。诊断读取失败的处理见[中断后接续](USAGE.md#中断后接续)。
 
 ```sh
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
-  resume --scope="${FEEDBACK_SCOPE:?}" --operation "${FEEDBACK_OPERATION:?}" --request-id "${FEEDBACK_REQUEST_ID:?}"
+case "${FEEDBACK_OPERATION:?}" in
+  complete_use|correct_feedback)
+    "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
+      resume --scope="${FEEDBACK_SCOPE:?}" --operation "$FEEDBACK_OPERATION" --request-id "${FEEDBACK_REQUEST_ID:?}"
+    ;;
+  *)
+    echo 'FEEDBACK_OPERATION 仅接受 complete_use 或 correct_feedback' >&2
+    false
+    ;;
+esac
 ```
 
 通过 P `0.1.0a6` 投递初始反馈时，沿用 P 原采用请求的 K 库和顶层 `scope`。K 已提交但 P 未收到回执时，在 P 用原 `run_id` 和 `call_id` 执行 `resume-knowledge`。即使 K 后来已有更正，P 取回的仍是初始反馈回执。最新更正按[反馈记录](DATABASE_MAP.md#d4)另查。
@@ -216,7 +236,7 @@ pending 提供原请求及最近失败诊断；诊断 JSON 损坏或报告超限
 
 `fingerprint` 是请求的摘要。若在审查前复制 K，两个副本各自接受同一审查请求，`store_id`、`scope`、`operation`、`request_id` 和 `fingerprint` 可以全部相同，生成的 `review_id` 和 `version_id` 却不同。核对已有提交时，要和可信原回执逐字段比较整个 `receipt`，包括 `recorded_at` 和 `result`。`replayed` 和 `observation` 属于本次调用，不参与原回执比对。
 
-replayed 表示同请求重放；reused 表示首次处理该请求时复用既有逻辑对象。更换请求 ID 不会重复创建同一材料、提案或等价审查。同材料尚在另一原请求中发布时返回 PENDING，调用方接续原请求。已决候选再次审查只允许完全相同的决定、主体、理由与依据；矛盾决定冲突。
+replayed 表示同请求重放；reused 表示首次处理该请求时复用既有逻辑对象。更换请求 ID 不会重复创建同一材料、提案或等价审查。同材料尚在另一原请求中发布时返回 PENDING，调用方接续原请求。已决候选按审查 `body` 复用决定。即使作用域不同，使用未占用的请求键提交相同 `body`，仍可取得原 `review_id` 和 `version_id`。仅调换 `evidence_material_ids` 顺序也会返回 `CONFLICT`。复用成功后仍要检查版本当前状态和材料。
 
 observation 与历史 receipt 分开，包含本次读取时间、对象当前状态和逐材料 VERIFIED / UNAVAILABLE / UNKNOWN。record_status=AVAILABLE 仅表示该次对象记录观察可返回，不证明每份材料现在可用，更不构成行动授权。当前对象/关联记录缺失或不一致时 record_status=UNAVAILABLE，临时读取故障等不能确定状态时为 UNKNOWN；此时 record 和 materials 均为 null，并附 error.code、message、details。
 

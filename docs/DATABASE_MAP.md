@@ -92,6 +92,8 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 
 若已确认是格式问题，且 P 的采用请求仍为 `PENDING`，在[原库升级](INTERFACE.md#存储格式升级)后，用原 `run_id` 和 `call_id` 调用 P 的 [`resume-knowledge`](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L39-L41)。P 先查 K 回执。若 K 尚未登记，已取消或已被替换的尝试不能补做采用，K 也会拒绝对已被替代或退休的版本登记新使用。
 
+**候选材料全部可读，为什么版本仍不可用？** `get("candidate", candidate_id)` 只观察候选列出的材料。`get("review", review_id)` 的 `materials` 还包括审查者补充的依据。若仅这份补充原件缺失，候选材料仍可全部显示 `VERIFIED`，审查和已接受的版本却会列出 `UNAVAILABLE`。即使版本仍为 `ACTIVE`，需要它的查询页和首次使用登记也会失败。
+
 **回执和材料状态可以不同。** 例如，版本引用两份材料，其中一份来自审查者。若这份材料缺失，K 查询原使用回执时仍可返回 `observation.record_status=AVAILABLE`，对应材料却是 `UNAVAILABLE`。临时读取故障也可能让材料状态变为 `UNKNOWN`。两种情况下，依赖该材料的新使用都无法登记。重放原登记请求返回原回执和本次观察，不增加使用次数。若材料记录仍在但原件不可读，审查者可明确拒绝候选，不能据此接受候选。
 
 **退休后，三类材料分别怎么查？** 例如，一次使用的初始反馈报告失败，审查者据此退休版本。此时一笔反馈更正仍待决。更正提交后，`latest_feedback_id` 指向新反馈，退休记录仍引用原反馈材料，版本仍为 `RETIRED`。分别核对版本的 `material_ids`、[退休决定](USAGE.md#完整生命周期示例)的 `evidence_material_ids` 和最新反馈的 `material_id`。
