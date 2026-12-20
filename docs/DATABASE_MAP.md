@@ -81,7 +81,7 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 | 相关仓库（类型） | 与这组存储的关系 | 管理、保存或使用什么 | 访问方式与边界 |
 | --- | --- | --- | --- |
 | [domain-operational-knowledge-core](https://github.com/kongbu0621/domain-operational-knowledge-core)<br/>Public | **管理：审查、有效性、使用与退役** | 保存材料与 Ledger 版本的绑定、候选、审查决定、版本及其替代关系、使用、反馈和退役记录。 | 稿件发布不触发 K 准入。已被替代或退役的版本仍可追溯，原使用的后续反馈仍归原版本。 |
-| [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **经 K：查询资格、采用与反馈** | P 通过 K 登记采用和提交反馈，在 D5 保留原请求和 K 返回的完整成功回执。 | 对已选知识的任务，P 在执行器预检后[重新检查](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L67-L77)原使用、指定版本及其材料，再决定能否提交。 |
+| [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **经 K 投递学习候选、查询、登记采用和反馈** | P 在 D5 保留原请求和 K 返回的完整成功回执。 | 对已选知识的任务，P 在执行器预检后[重新检查](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L67-L77)原使用、指定版本及其材料，再决定能否提交。 |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **计划经 K：递交候选、读取资格** | 业务确需正式知识时，通过 K 接口递交候选或使用已获准版本，并记录业务关联。 | 按需接入；普通阅读、编辑或草稿保存不以 K 为前置，工作台不能自行把 K 状态改成有效。 |
 
 **回执和材料状态可以不同。** 例如，版本引用两份材料，其中一份来自审查者。若这份材料缺失，K 查询原使用回执时仍可返回 `observation.record_status=AVAILABLE`，对应材料却是 `UNAVAILABLE`。临时读取故障也可能让材料状态变为 `UNKNOWN`。两种情况下，依赖该材料的新使用都无法登记。重放原登记请求返回原回执和本次观察，不增加使用次数。若材料记录仍在但原件不可读，审查者可明确拒绝候选，不能据此接受候选。
@@ -98,8 +98,14 @@ P 管理生产目标及执行协调过程。知识资格来自 K，机器执行�
 
 | 相关仓库（类型） | 与这组存储的关系 | 管理、保存或使用什么 | 访问方式与边界 |
 | --- | --- | --- | --- |
-| [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **管理：运行、尝试、验收与接续** | 管理生产运行、修订、动作/尝试、候选成果、验收决定、事件和原请求回执。 | 使用自己的 runs.sqlite；通过原接口接续，不改写 K、Local Hand 或 Ledger 的内部事实。 |
+| [control-production-plane](https://github.com/kongbu0621/control-production-plane)<br/>Public | **管理：运行、尝试、验收与接续** | 管理生产运行、修订、动作与尝试、候选成果、验收决定、学习候选、事件和原请求回执。 | 使用自己的 runs.sqlite；通过原接口接续，不改写 K、Local Hand 或 Ledger 的内部事实。 |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **计划经 P：提交目标、查询生产结果** | 需要生产协调时提交获准目标、输入与条件，读取运行进度、成果引用和验收结果。 | 通过 P 接口使用；D1 可保留业务任务到 P 运行的关联，不复制一份独立可改的生产验收状态。 |
+
+**从 P 的学习候选追溯 K 的审查状态**
+
+1. P 为一次[学习候选投递](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L85-L113)固定 `publish_material` 和 `propose` 两个请求。前者保存生产观察，后者引用这份材料，还可附加至多 7 个已有 K 材料 ID。材料的 `context` 描述来源，候选的 `conditions` 限定新任务的适用范围。
+2. P 用自己的 `candidate_id` 查询或接续投递。若 K 已提交但响应丢失，P 可能仍显示 `PENDING`。沿原投递接续并核对回执。P 的 `RECEIVED` 只确认已收到 K 的提案回执。
+3. 从投递结果的 `receipts.propose.result` 取 K 的 `candidate_id` 和 `candidate_sha256`。用 K 的 `get("candidate", candidate_id)` 查当前状态，审查前核对正文、条件和材料。接受或拒绝均由 K 记录，P 的 `admission=NOT_REQUESTED` 不能用来判断 K 是否已审查。要查理由，使用 K 的 `review` 回执中的 `result.review_id` 读取审查记录。
 
 <a id="d6"></a>
 

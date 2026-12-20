@@ -40,7 +40,7 @@
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **定义：术语含义与适用条件。** 由所属业务确定概念、关系含义和定义采用规则，组织人与 AI 提出的候选。 | **输入：** 业务目标、材料中的术语及歧义。<br/>**产出：** 明确的业务定义、适用范围和采用决定，交语义组件表达并绑定版本。 | **D1 宿主协调库：** 业务规则与采用记录；定义表达计划经语义存储适配保存。工作台不替 K 决定正式知识资格。 |
 | [knowledge-semantics](https://github.com/kongbu0621/knowledge-semantics)<br/>Public | **表达：概念、类型与版本合同。** 提供统一的语义表达及版本关联机制，供其他组件消费。 | **输入：** 业务给定的定义、概念和关系。<br/>**产出：** 可引用的定义版本、类型化关系及关联查询结果。 | **计划写入 D1：** 经宿主适配保存定义与关系，来源引用 D2。此处持久化仍待实现。组件不自行决定业务含义，也不要求另建本体数据库。 |
 | [llm-wiki-core](https://github.com/kongbu0621/llm-wiki-core)<br/>Public | **消费：按指定定义整理和生成。** 用同一版本的术语与条件组织证据，避免把不同口径混写进一篇稿。 | **输入：** 指定定义版本、获准材料和整理目标。<br/>**产出：** 按该定义组织的主张、草稿候选及引用映射。 | **无独立库。** 宿主在 D1 记录任务和生成依据，按需保存草稿。D2 提供材料和模型调用内容。指定定义参与整理仍须验证。 |
-| [domain-operational-knowledge-core（K）](https://github.com/kongbu0621/domain-operational-knowledge-core)<br/>Public | **按需：正式知识的条件与准入口径。** 需要把内容用于正式运行知识时，维护 K 所属的适用条件和审查规则。 | **输入：** 候选准确版本、条件及审查依据。<br/>**产出：** K 管理的审查、有效版本及适用条件记录。 | **D4 保存候选和知识版本的正文及条件。** 材料原件由绑定的 Ledger 提供。普通阅读不经过 K，本体适配仍待验收。 |
+| [domain-operational-knowledge-core（K）](https://github.com/kongbu0621/domain-operational-knowledge-core)<br/>Public | **按需：正式知识的条件与准入口径。** 需要把内容用于正式运行知识时，维护 K 所属的适用条件和审查规则。 | **输入：** 带适用条件的候选及其材料。审查时指定候选 ID、候选摘要和审查依据。<br/>**产出：** K 管理的审查、有效版本及适用条件记录。 | **D4 保存候选和知识版本的正文及条件。** 材料原件由绑定的 Ledger 提供。普通阅读不经过 K，本体适配仍待验收。 |
 
 <a id="graphiti-usage"></a>
 ### Graphiti：分清“当时成立”与“现在适用”
@@ -123,8 +123,8 @@
 | --- | --- | --- | --- |
 | [knowledge-intake-workbench](https://github.com/kongbu0621/knowledge-intake-workbench)<br/>Private | **主责：有界步骤、权限、质量与采用。** 将整理、查询、检查和保存编排为可验收的业务任务。 | **输入：** 目标、获准材料、策略、当前权限与验收条件。<br/>**产出：** 任务进度、质量检查、草稿保存/采用结果及原操作接续入口。 | **D1 保存任务、策略、草稿修订和业务决定，材料引用 D2。** 生成、保存、采用、审阅和发布分别确认；新步骤仍需接入验证。 |
 | [infra-model-runtime](https://github.com/kongbu0621/infra-model-runtime)<br/>Public | **支撑：调用身份、预算与故障接续。** 把一次模型调用的事实和费用保持在同一身份下。 | **输入：** 获准且冻结的请求、预算和取消/恢复意图。<br/>**产出：** 原调用状态、用量、预算占用/结算及接续结果。 | **D1 中 Runtime 所属记录，按既有合同与宿主同库协作。** 未知结果不能靠新 ID 绕过；保存失败不自动重新生成。 |
-| [domain-operational-knowledge-core（K）](https://github.com/kongbu0621/domain-operational-knowledge-core)<br/>Public | **按需：核对正式知识资格、记录使用。** 当任务确需正式运行知识时，由 K 判断指定版本是否可用。 | **输入：** 知识版本、使用场景、适用条件及后续反馈。<br/>**产出：** 使用资格结果、采用/使用记录及反馈关联。 | **D4：knowledge.sqlite。** 保留 K 的审查、生效、修订和退役决定权；Wiki 草稿不会因生成或发布而自动通过 K 准入。 |
-| [control-production-plane（P）](https://github.com/kongbu0621/control-production-plane)<br/>Public | **按需：生产任务、尝试与验收。** 当任务涉及生产目标时，负责组织执行、核对成果和处理接续。 | **输入：** 获准生产目标、输入版本与验收条件。<br/>**产出：** 生产运行、任务尝试、成果引用、验收决定及接续状态。 | **D5：runs.sqlite。** 引用实际知识、执行和成果记录；普通 Wiki 阅读/整理不必进入 P，机器执行成功不自动构成生产验收。 |
+| [domain-operational-knowledge-core（K）](https://github.com/kongbu0621/domain-operational-knowledge-core)<br/>Public | **按需：核对正式知识资格、记录使用。** 当任务确需正式运行知识时，由 K 判断指定版本是否可用。 | **输入：** 知识版本、使用场景、适用条件及后续反馈。<br/>**产出：** 查询时匹配的版本、采用登记及调用方报告的反馈。 | **D4：knowledge.sqlite。** 保留 K 的审查、生效、修订和退役决定权；Wiki 草稿不会因生成或发布而自动通过 K 准入。 |
+| [control-production-plane（P）](https://github.com/kongbu0621/control-production-plane)<br/>Public | **按需：生产任务、尝试与验收。** 当任务涉及生产目标时，负责组织执行、核对成果和处理接续。 | **输入：** 获准生产目标、输入版本与验收条件。<br/>**产出：** 生产运行、任务尝试、成果引用、验收决定及接续状态。 | **D5 的 `runs.sqlite`** 分别记录知识采用、执行观察和验收决定。投递学习候选时另存[投递请求与回执](DATABASE_MAP.md#d5)。 |
 | [infra-local-hand](https://github.com/kongbu0621/infra-local-hand)<br/>Public | **按需：受限执行并返回可核对证据。** 在获准机器和目录中执行具体任务。 | **输入：** 宿主或 P 委托的任务、允许范围及约束。<br/>**产出：** 执行状态、结果、文件清单和封存证据。 | **D6：jobs.sqlite + 工作/证据文件；Ledger 归档可选。** 只负责执行事实，不替 P 验收或替 K 判定知识有效。 |
 | [infra-artifact-ledger](https://github.com/kongbu0621/infra-artifact-ledger)<br/>Public | **支撑：保存准确输入、结果与证据。** 让每一步的实际依据和结果能够核对。 | **输入：** 原材料、实际模型输入输出、成果与验证证据。<br/>**产出：** 内容身份、不可变版本、来源引用、写入回执及当次读取结果。 | **D2 内容 SQLite：** 元数据与 BLOB。保存成功只确认内容操作；不代替任务完成、质量合格或发布决定。 |
 
@@ -171,7 +171,7 @@
 | **infra-model-runtime** · Public | 模型配置、原调用身份、状态、用量、预算和恢复信息 | **D1：与工作台协作的同一 SQLite**，管理自己的记录 | 通过既有同库事务合同协作；输入输出按宿主内容端口固定至 D2；本次不另建一份调用账本 |
 | **infra-artifact-ledger** · Public | 准确内容、稳定身份、不可变版本、来源引用和[成功写入记录](DATABASE_MAP.md#d2) | **D2：Ledger SQLite**；当前公共实现用元数据记录及 `payloads` 的 **BLOB** 保存内容字节 | 只读查询不新增幂等记录。各宿主按配置绑定 Ledger，稿件发布、知识准入和生产验收由业务方决定 |
 | **domain-operational-knowledge-core（K）** · Public | 正式知识版本、审查、有效性、采用、反馈与退役状态 | **D4 `knowledge.sqlite`** 保存候选和版本的正文、条件及材料引用，另有身份等辅助文件。材料原件由绑定的 Ledger 保存 | K 决定正式知识生命周期；工作台“稿件发布”和 K“知识准入”是不同事实，通过接口交接 |
-| **control-production-plane（P）** · Public | 生产运行、任务尝试、成果引用、验收与接续状态 | **D5：`runs.sqlite`**，另有身份和执行锁等辅助文件 | 按需使用 K、Local Hand 和 Ledger；P 的运行记录引用实际执行与成果，不替它们重写事实 |
+| **control-production-plane（P）** · Public | 生产运行、任务尝试、成果引用、验收、学习候选及投递状态 | **D5：`runs.sqlite`**，另有身份和执行锁等辅助文件 | 按需使用 K、Local Hand 和 Ledger；P 引用执行与成果记录。机器执行成功不能代替生产验收 |
 | **infra-local-hand** · Public | 获准机器任务、执行状态、结果、工作文件和封存证据 | **D6：`jobs.sqlite` + 工作目录/证据文件**；Ledger 归档可选 | 宿主或 P 通过接口执行和取回证据；执行成功不直接等于生产验收通过或知识有效 |
 
 **D7 是派生检索数据，不是第十个仓库。** 工作台负责查询流程及索引适配，语义组件提供关系和血缘机制。按需求评估全文、向量或图投影，保留来源版本、索引版本和重建方式；物理存储可以复用现有设施，也可以在需求证明后新增。图中不预先选定向量库、图数据库或第三方时态引擎。
