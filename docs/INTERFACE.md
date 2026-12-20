@@ -126,14 +126,31 @@ complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始�
 
 `materials` 随读取对象而变。使用记录观察原知识材料，反馈记录观察该条反馈的材料，退休记录观察退休依据。用指定反馈的 `record.material_id` 调用 `read-material` 可核对原件。历史回执始终与当前观察分开。
 
-反馈中断接续必须带原 operation：
+### 接续一笔反馈
+
+直接调用 K 时，`start_use`、`complete_use` 和 `correct_feedback` 可以分别使用不同的 `scope`。使用记录中的 `scope` 属于采用请求，反馈记录及其材料中的 `scope` 属于该次反馈请求。即使请求 ID 相同，拿采用的作用域查反馈也可能查不到，或查到另一笔使用的反馈。
+
+按[连接已有实例](USAGE.md#连接已有实例)设置 `K_PYTHON` 和 `K_STORE`。从保留的**该笔反馈原请求**中取出 `scope`、`operation`、`request_id`，分别赋给 `FEEDBACK_SCOPE`、`FEEDBACK_OPERATION`、`FEEDBACK_REQUEST_ID`。初始反馈用 `complete_use`，更正用 `correct_feedback`。省略操作名会查询或接续 `publish_material`。
+
+先只读查询。
 
 ```sh
-operational-knowledge --store /absolute/private/knowledge pending --scope example:operator --operation complete_use --request-id request:feedback
-operational-knowledge --store /absolute/private/knowledge resume --scope example:operator --operation complete_use --request-id request:feedback
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
+  pending --scope="${FEEDBACK_SCOPE:?}" --operation "${FEEDBACK_OPERATION:?}" --request-id "${FEEDBACK_REQUEST_ID:?}"
 ```
 
-correct_feedback 同理。未提供 operation 时保持旧默认 publish_material。start_use、propose_revision、review、retire 是单次 K 事务，输出丢失后核对原 operation 或原样重试；不重新执行外部业务。
+`data.state=COMMITTED` 时核对 `data.receipt`，无需接续。`PENDING` 时将 `data.request` 与完整原请求比对，包括 `body.usage_id`、材料和更正时的 `expected_feedback_id`。核对不符时停止。只查历史也到此为止。
+
+确认当前实例和原请求后，确需继续写入时才执行下面的命令。`resume` 会使用库中保存的输入，成功回执在顶层 `receipt`。诊断读取失败的处理见[中断后接续](USAGE.md#中断后接续)。
+
+```sh
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
+  resume --scope="${FEEDBACK_SCOPE:?}" --operation "${FEEDBACK_OPERATION:?}" --request-id "${FEEDBACK_REQUEST_ID:?}"
+```
+
+通过 P `0.1.0a6` 投递初始反馈时，沿用 P 原采用请求的 K 库和顶层 `scope`。K 已提交但 P 未收到回执时，在 P 用原 `run_id` 和 `call_id` 执行 `resume-knowledge`。即使 K 后来已有更正，P 取回的仍是初始反馈回执。最新更正按[反馈记录](DATABASE_MAP.md#d4)另查。
+
+`start_use`、`propose_revision`、`review`、`retire` 是单次 K 事务。输出丢失后核对原 `operation` 或原样重试，不重新执行外部业务。
 
 ## 存储格式升级
 

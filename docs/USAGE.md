@@ -21,6 +21,8 @@ K_STORE=/absolute/private/existing-knowledge
 K_CONTEXT=/absolute/private/task-context.json
 ```
 
+`K_STORE` 要填已核对的知识库绝对路径。CLI 会将空路径解析为当前目录，恰好位于知识库内时可能读写该库。下文的 `${K_STORE:?}` 在变量未设置或为空时让 Shell 停止执行这条命令。非空路径仍需核对实例身份。
+
 确认所选环境已安装兼容的 K/Ledger，运行用户有权访问该实例。用配置中保留的原 `scope`、`operation` 和 `request_id` 调用 `operation`，按[中断后接续](#中断后接续)核对回执。恢复副本可能保留相同的 `store_id` 和相同的历史回执。还须[核对恢复点和后续决定](DATABASE_MAP.md#d4)，按切换记录确认当前实例。普通查询不会替用户完成切换。
 
 已有实例无需运行 `init`、重新建库或重新建立材料锚点。位置尚未确定时，记录“未配置/未定位”；不要把一个新空目录当成原知识库。首次安装见[安装](#安装)，首次建库见[使用现有 Ledger](#使用现有-ledger)。
@@ -39,7 +41,7 @@ K_CONTEXT=/absolute/private/task-context.json
 字段和值由调用者提供。查询要求 `kind` 相同，并且知识 `conditions` 中的每个键值都在 `context` 中精确匹配；上下文可以有额外字段。K 不从自然语言自动识别任务，也不做模糊语义匹配。例如，仅适用于 `component-documentation` 的知识不会匹配 `knowledge-entry-inspection`。这表示声明的适用条件未满足，不证明知识内容毫无参考价值；实际采用仍应核对原条件，不能仅为命中而改变任务标签。
 
 ```sh
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
   query --kind feedback-attribution-guidance --context "$K_CONTEXT"
 ```
 
@@ -57,9 +59,14 @@ K_CONTEXT=/absolute/private/task-context.json
 用选定的版本 ID 和材料 ID 替换下面的示例值。
 
 ```sh
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
   get --kind version --id version:returned-id
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
+```
+
+从版本记录的 `data.record.material_ids` 逐项选取材料 ID，读取对应原件。
+
+```sh
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
   read-material --id material:returned-id
 ```
 
@@ -95,13 +102,13 @@ K_CONTEXT=/absolute/private/task-context.json
 保存为私有的 `start-use.json` 后调用：
 
 ```sh
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
   write --request /absolute/private/start-use.json
 ```
 
 首次登记该使用时，K 核对版本仍为 `ACTIVE`、条件匹配且材料可读。原请求重放可返回历史回执。回执只证明当时登记成功，不授予行动权限。后续完成实际工作和核验后，使用同一 `usage_id` 提交 `complete_use`，其 `material.source_ref` 必须等于原 `consumer_ref`，`task_ref` 和 `context` 也必须与原使用一致。即使某个上下文字段未用于条件匹配，反馈时也要保留。
 
-以下反馈仅示意字段，尚未代表任何真实工作完成。实际反馈应填写观察到的结果、检查、交付引用及知识的具体作用，不能照抄示例充当成功记录：
+以下反馈仅示意字段。请按实际观察填写结果、检查、交付引用及知识的具体作用，保存为私有的 `complete-use.json`。不能照抄示例充当成功记录。
 
 ```json
 {
@@ -128,9 +135,14 @@ K_CONTEXT=/absolute/private/task-context.json
 ```
 
 ```sh
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
   write --request /absolute/private/complete-use.json
-"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "$K_STORE" \
+```
+
+单独保存写入的退出码和响应。即使反馈写入失败，下面的使用查询仍可能成功。检查 `data.record.latest_feedback_id` 时要区分初始反馈和后续更正。写入结果不明时，按[该笔反馈的原请求](INTERFACE.md#接续一笔反馈)核对。
+
+```sh
+"$K_PYTHON" -I -B -m domain_operational_knowledge_core --store "${K_STORE:?}" \
   get --kind usage --id usage:docs-001
 ```
 
@@ -276,7 +288,17 @@ context.json 可写为 `{"platform":"linux"}`。查询与历史读取：
 
 ```sh
 "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge query --kind build-guidance --context /absolute/private/context.json
+```
+
+若查询命中，选取返回的 `version_id` 替换 `version:returned-id` 后查版本。仅发布材料不会创建有效版本。
+
+```sh
 "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge get --kind version --id version:returned-id
+```
+
+可独立读取刚发布的材料。只有选定版本的 `material_ids` 包含此 ID 时，它才是该版本的依据。
+
+```sh
 "$K_PYTHON" -I -B -m domain_operational_knowledge_core --store /absolute/private/knowledge read-material --id material:build-001
 ```
 
@@ -349,6 +371,11 @@ SQLite 进程中断后若留下热回滚日志，打开原知识库会在 SQLite
 
 ```sh
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
+```
+
+单独检查编译结果，避免后续命令成功掩盖测试失败。
+
+```sh
 .venv/bin/python -m compileall -q src tests examples
 ```
 
