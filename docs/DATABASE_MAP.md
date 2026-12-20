@@ -88,6 +88,10 @@ K 在 `knowledge.sqlite` 中保存候选和正式版本的正文、适用条件�
 
 **回执和材料状态可以不同。** 例如，版本引用两份材料，其中一份来自审查者。若这份材料缺失，K 查询原使用回执时仍可返回 `observation.record_status=AVAILABLE`，对应材料却是 `UNAVAILABLE`。临时读取故障也可能让材料状态变为 `UNKNOWN`。两种情况下，依赖该材料的新使用都无法登记。重放原登记请求返回原回执和本次观察，不增加使用次数。若材料记录仍在但原件不可读，审查者可明确拒绝候选，不能据此接受候选。
 
+**怎样核对一次使用的反馈？** `get("usage", usage_id)` 返回的 `materials` 反映原知识版本的依据是否可读。若 `record.latest_feedback_id` 有值，用该 ID 调用 `get("feedback", feedback_id)`，核对 `record.usage_id` 和 `record.version_id`，再按 `record.material_id` 调用 `read_material`。读旧反馈时，`materials` 只反映那条反馈的原件。即使旧原件已核实，更正原件也可能不可读。若两次读取之间 `latest_feedback_id` 已变化，须重新核对最新记录。
+
+P 的[反馈接口](https://github.com/kongbu0621/control-production-plane/blob/7fcc473ee41d7cb3c35e0a966de8de36dd98e9e9/docs/KNOWLEDGE.md#L63-L65)只投递初始反馈。更正由调用方通过 K 的 `correct_feedback` 追加。P 保存的初始回执仍指向原反馈，不能靠重试 P 的投递来改写它。
+
 **修订时哪些依据会保留？** [审查接口](INTERFACE.md)将本次候选和审查列出的材料 ID 合并去重，最多 8 个。例如候选列出 7 个，审查列出 2 个，其中 1 个与候选重复，合计 8 个。若两组没有交集，合计 9 个，审查返回 `LIMIT`，候选仍待审。新版本只关联本次合并的材料，沿用的旧依据须明确列出。旧版的依据可从旧版记录追溯。
 
 <a id="d5"></a>

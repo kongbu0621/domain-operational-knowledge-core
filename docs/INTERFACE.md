@@ -82,7 +82,7 @@ material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(sc
 - `context`、`conditions` 为最多 16 项的字符串映射；键匹配 `[a-z][a-z0-9_]{0,31}`，值 1–256 UTF-8 bytes。
 - `kind` 为 1–64 UTF-8 bytes 的类型名；content 为 1–65536 UTF-8 bytes，text 允许空内容且至多 65536 bytes。
 - gaps 最多 16 个非空字符串，每项最多 512 bytes。material_ids、evidence_material_ids 各为 1–8 个不同材料 ID；候选与审查依据合计最多八个材料。
-- candidate_sha256 必须等于 propose 返回值，绑定候选的全部输入。decision 仅为 ACCEPT 或 REJECT。
+- 审查时使用同一份 `propose` 或 `propose_revision` 回执中的 `candidate_id` 与 `candidate_sha256`。`candidate_sha256` 绑定规范化的提案 `body`，包括按原顺序列出的材料 ID，修订时还包括 `expected_version_id`。不同 `scope` 提交相同的 `body` 可获得相同摘要和不同的候选 ID。仅凭摘要无法识别候选。`decision` 仅为 `ACCEPT` 或 `REJECT`。
 
 ## 使用、反馈和版本变更
 
@@ -92,7 +92,7 @@ material_id 在一个知识库内全局唯一；候选的逻辑去重键为 `(sc
 | --- | --- | --- |
 | `start_use` | usage_id、consumer_ref、task_ref、version_id、context | 返回 usage_id。首次登记该使用时，在同一事务中检查准确版本仍 ACTIVE、适用条件匹配、所需材料可读 |
 | `complete_use` | usage_id、material | 返回 feedback_id/material_id；保存一次初始反馈及其运行材料 |
-| `correct_feedback` | usage_id、expected_feedback_id、material | 返回新的 feedback_id/material_id；expected_feedback_id 必须是该使用的当前反馈 |
+| `correct_feedback` | usage_id、expected_feedback_id、material | 追加时 expected_feedback_id 必须指向该使用当前的反馈，返回新的 feedback_id/material_id |
 | `propose_revision` | propose 的全部字段，加 expected_version_id | 返回候选 ID/摘要；目标必须当前有效，kind 不变，材料须包含目标版本未引用过的材料 ID |
 | `retire` | expected_version_id、reviewer、reason、evidence_material_ids | 返回 retirement_id；核对该准确版本仍有效及退休依据可读 |
 
@@ -102,9 +102,13 @@ usage_id 是调用方指定的全库唯一稳定 ID。consumer_ref、task_ref、
 
 material 是完整的 publish_material body，包含一个新的 material_id、source_ref、task_ref、context、claimed_outcome、gaps、text；正文上限仍为 64 KiB，整个外层请求仍限 256 KiB。source_ref 必须等于原使用的 consumer_ref，task_ref/context 必须与原使用一致。反馈结果是调用方提供的观察，K 不自行推断外部事实。当前反馈入口发布有界文本；其他已有制品仍可通过 register_material 单独引用。
 
-complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始反馈或更正位置，随后经 Ledger 保存精确原件，最后在一个 K 事务内保存运行材料、反馈关联及回执。材料通过 material_id 可被新候选引用，反馈同时保留 usage_id、version_id、predecessor_id。三次提交不是跨库原子事务。相同请求幂等重放；同一反馈位置换请求 ID 且作用域/操作/全部内容相同，返回已有结果；不同内容冲突。另一原请求尚待决时返回 PENDING，先接续它，不能换身份重复发布。
+complete_use/correct_feedback 先在 K 保存完整原请求并预留该初始反馈或更正位置，随后经 Ledger 保存精确原件，最后在一个 K 事务内保存运行材料、反馈关联及回执。材料通过 material_id 可被新候选引用，反馈同时保留 usage_id、version_id、predecessor_id。这些提交不构成跨库原子事务。每次使用至多有一条初始反馈，每条反馈至多有一条直接更正。
 
-首次反馈唯一；更正追加新材料与新反馈，保留原反馈。两个并发更正至多一个占据该前提，另一个收到 PENDING 或 CONFLICT。更正不新增使用次数，不自动修改知识状态；历史材料仍可读取与审查。新候选的审查者需核对该使用的最新反馈，不能把旧反馈自动当成最终结论。
+- 原请求仍占用反馈位置时，换请求 ID 提交同一份更正会收到 `PENDING`。先按原作用域、操作和请求 ID 查询并接续。
+- 原请求提交后，原样重放返回原回执和 `replayed=true`。并发提交同一请求的两个调用可以都成功，只产生一条反馈。
+- 原请求提交后，仅换请求 ID，保持作用域、操作和完整内容相同，可取得新回执。此时 `receipt.result.reused=true`，`receipt.result.feedback_id` 仍指向原反馈，即使后来又有更正。同一位置改用不同内容则返回 `CONFLICT`。
+
+更正使用新的材料 ID，保留原反馈，不新增使用次数，也不自动修改知识状态。引用反馈材料时，调用方应保留 `usage_id` 和 `feedback_id` 以便[审查时核对最新反馈](DATABASE_MAP.md#d4)。更正不会改动候选中已列出的材料 ID。K 核对这些原件时不会自动检查是否有后续更正。
 
 没有原使用记录的结果不能用 complete_use 伪造先前采用；该操作返回 NOT_FOUND 且不写 Ledger。将结果通过 publish_material 保存，并在 gaps 明确填写例如 `MISSING_USAGE_RECORD: usage:missing; adoption was not registered`。它是带关联缺口的运行材料，可供审查，不计作已登记使用的完成反馈。
 
@@ -112,7 +116,9 @@ propose_revision 只产生待审候选。其 candidate_sha256 同时绑定 expec
 
 retire 核对准确当前版本，不能把旧版本的退休请求应用到新版本。相同退休决定可复用，改变主体、理由或依据冲突。已登记使用不锁住知识；退休或替代后仍可提交其原版本的迟到反馈和更正。旧使用登记重放返回原 receipt，observation.record.version_state 显示本次观察的 ACTIVE/SUPERSEDED/RETIRED，不能把历史成功当作新使用许可。
 
-get usage 返回原使用及 version_state、latest_feedback_id；get feedback 返回原反馈及其准确版本、predecessor_id 和最新反馈 ID。反馈本身的原件通过 material_id/read-material 读取；使用记录观察其原知识材料，退休记录观察退休依据。历史 receipt 始终与当前观察分开。
+`get("usage", usage_id)` 返回原使用及 `record.version_state`。`get("feedback", feedback_id)` 返回指定反馈、原知识版本和 `record.predecessor_id`。两者的 `record.latest_feedback_id` 均指向本次观察时该使用最新已提交的反馈。初始反馈尚未提交时，使用记录的该字段为 `null`，更正待决时仍指向更正前的反馈。判断原请求是否待决须另查 `pending`。
+
+`materials` 随读取对象而变。使用记录观察原知识材料，反馈记录观察该条反馈的材料，退休记录观察退休依据。用指定反馈的 `record.material_id` 调用 `read-material` 可核对原件。历史回执始终与当前观察分开。
 
 反馈中断接续必须带原 operation：
 
